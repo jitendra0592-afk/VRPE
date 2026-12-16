@@ -706,6 +706,7 @@ function load(){
   d.sites.forEach(function(s){ if(s.card&&!d.users[s.card]) d.users[s.card]={password:last4(s.card),mustChange:true,submitted:false}; });
   ensureTechUsers(d);
   if(!d.notifs) d.notifs=[];
+  if(!d.dcLoad) d.dcLoad=[];
   if(!d.teamUsers) d.teamUsers=[];
   mergeLoginLog(d);
   applyColOrder(d);
@@ -765,6 +766,7 @@ function norm(d){
   ensureTechUsers(d);
   (d.sites||[]).forEach(function(s){ s.master=s.master||{}; s.mo=s.mo||{}; }); if(!d.masterRights) d.masterRights={};
   if(!d.notifs) d.notifs=[];
+  if(!d.dcLoad) d.dcLoad=[];
   if(!d.teamUsers) d.teamUsers=[];
   mergeLoginLog(d);
   applyColOrder(d);
@@ -1773,108 +1775,140 @@ try{ render(); }catch(e){
 .au .g{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.au .g>input:not([type=file]),.au .g>select{width:90px}.au .g img{width:60px;margin:0}
 .au img{width:130px;display:block;margin-top:4px;cursor:zoom-in}.au td,.au th{white-space:nowrap}
 </style>
+
 <script>
+/* ===== DC LOAD COLLECT (Cost Opt. hataya gaya, baaki file same) ===== */
 (function(){
-var on=false,D={v:{},p:{},t:{}},R={},S={},open=null,q='',msg='',busy=false;
-var F=[],P={};
-function sec(t){F.push({h:t});} function f(k,l,g,s){F.push({k:k,l:l,g:g,s:s});} function ph(k,l,g){F.push({k:k,l:l,g:g,ph:1});P[k]=l;}
-sec('Site details');f('site','Site ID');f('name','Site Name');
-sec('EB meter (take EB and source photos within 2 minutes)');
-f('mstat','EB meter status *');f('ebkwh','EB kWh');f('ebkvah','EB kVAh');ph('p_eb','EB meter photo *');
-sec('SP / SPS / IPMS reading');f('src','Source type *');
-function when(w){F[F.length-1].w=w;}
-f('ipms','Reading *');when(['IPMS','SPS','SP','Other']);
-ph('p_ipms','Source reading photo *');when(['IPMS','SPS','SP','Other']);P.p_sps='SPS photo';
-sec('Channel-wise load');
-[1,2,3,4].forEach(function(n){var g='Channel '+n;f('c'+n+'op',g+' OPCO',g,'OPCO');f('c'+n+'a',g+' load (A)',g,'Amp');ph('p_c'+n,g+' photo',g);});
-sec('RCA');f('rcat','RCA *');f('sub','Sub RCA *');f('action','Action Taken *');f('theft_removed_date','EB Theft Removed Date *');f('infra_other_remark','Other Fault Remark *');f('rca','Remarks *');f('status','Status *');
-
-function url(p){return DB_URL.replace(/\/$/,'')+'/'+p+'.json';}
-function api(p,m,b){return fetch(url(p),m?{method:m,body:JSON.stringify(b)}:undefined).then(function(r){if(!r.ok)throw new Error('Server error '+r.status+' (check Firebase rules)');return r.json();});}
-function mine(){return session.role==='tech';}
-function list(){return Object.keys(R).sort().reverse().map(function(i){return R[i];}).filter(function(r){return (!mine()||r.tk===session.tech)&&(!q||(r.v.site+' '+r.v.name+' '+r.tech).toLowerCase().indexOf(q.toLowerCase())>-1);});}
-function load(){Promise.all([api('audit'),api('auditSites')]).then(function(a){R=a[0]||{};S=a[1]||{};paint();}).catch(function(e){msg=e.message;paint();});}
-function mySites(){var own=function(s){return nkey(s.tech)===session.tech;};var a=Object.keys(S).map(function(k){return S[k];}).filter(own);if(!a.length)a=db.sites.map(function(s){return{id:s.indus,name:s.site,tech:s.tech};}).filter(own);return a;}
-function keep(){try{localStorage.setItem('AUD_'+session.tech,JSON.stringify(D));}catch(e){}}
-function sel(a,v,opts,first){return '<select'+a+'><option value="">'+first+'</option>'+opts.map(function(o){return '<option value="'+esc(o[0])+'"'+(String(o[0])===v?' selected':'')+'>'+esc(o[1])+'</option>';}).join('')+'</select>';}
-var TT=['TT Open','TT Closed','Closed without TT'],CR=['Security TT Open (Call logged to Control Room and Security)','Security TT Pending'];
-var RC={'Infra Equipment':{'SMPS Faulty':TT,'SPS Faulty':TT,'Dual SMPS':TT,'Other Fault':TT,'DC Load Issue':['DC Load Correction Done','DC Load Correction Pending']},
-'EB Theft':{'EB Theft by LL':CR,'EB Theft by Neighbour':CR,'EB Theft Removed':['EB Theft Removed - Verified','EB Theft Removed - Pending Verification']},
-'EB Bill Issue':{'EB Meter Faulty':['Aligned Team for Meter Replacement','Meter Replacement Pending'],'EB Meter not reachable':['Aligned Team for Meter Shifting','Meter Shifting Pending'],'Average Billing':['FSE Visited AEN Office for Bill correction','FSE Visit to AEN Office Pending'],'Smart Meter Issue':['Smart meter not Live on SEB','Smart meter Live on SEB']}};
-var ST=['Open','WIP','Close'];
-function inp(x){var k=x.k,v=String(D.v[k]||''),a=' oninput="AU.set(\''+k+'\',this.value)"';
- if(k==='rcat'||k==='sub'||k==='action'){var g=RC[D.v.rcat]||{},o=k==='rcat'?Object.keys(RC):k==='sub'?Object.keys(g):g[D.v.sub]||[];return sel(' onchange="AU.set(\''+k+'\',this.value)"',v,o.map(function(y){return [y,y];}),'Select');}
- if(k==='site')return sel(' onchange="AU.set(\'site\',this.value)"',v,mySites().map(function(s){return [s.id,s.id];}),'Select Site ID');
- if(/^c\dop$/.test(k))return sel(a,v,['Airtel','Jio','VIL','BSNL','Other'].map(function(o){return [o,o];}),'Select OPCO');
- if(k==='src')return '<div class="tabs" style="margin:0">'+['SP','SPS','IPMS','Other'].map(function(o){return '<button type="button" class="'+(v===o?'on':'')+'" onclick="AU.set(\'src\',\''+o+'\')">'+o+'</button>';}).join('')+'</div>';
- if(k==='mstat'||k==='src')return sel(k==='src'?' onchange="AU.set(\'src\',this.value)"':a,v,(k==='src'?['IPMS','SPS','SP','Other']:['OK','Display Faulty','Burnt']).map(function(o){return [o,o];}),'Select');
- if(k==='status')return sel(a,v,ST.map(function(y){return [y,y];}),'Select');
- if(k==='theft_removed_date')return '<input type="date" value="'+esc(v)+'"'+a+'>';
- if(k==='infra_other_remark')return '<textarea rows="2" placeholder="Other fault detail likhein"'+a+'>'+esc(v)+'</textarea>';
- if(k==='rca')return '<textarea rows="2"'+a+'>'+esc(v)+'</textarea>';
- return '<input'+(k==='name'?' readonly placeholder="Auto-filled"':' placeholder="'+(x.s||'')+'"')+' value="'+esc(v)+'"'+a+'>';}
-function img(src){return '<img src="'+src+'" onclick="AU.zoom(this.src)">';}
-function pick(k,label,cam){return '<label style="display:inline-block;border:1px solid #888;border-radius:8px;padding:9px 14px;margin:0 6px 4px 0;cursor:pointer">'+label+'<input type="file" accept="image/*"'+(cam?' capture="environment"':'')+' style="display:none" onchange="AU.pic(\''+k+'\',this)"></label>';}
-function ctl(x){return x.ph?'<div>'+pick(x.k,'📷 Camera',1)+pick(x.k,'🖼️ Gallery')+(D.p[x.k]?img(D.p[x.k]):'')+'</div>':inp(x);}
-function form(){var h='';F.forEach(function(x,i){if(x.h){h+='<h3>'+x.h+'</h3>';return;}
- if(x.w&&x.w.indexOf(D.v.src)<0)return;
- if(x.k==='theft_removed_date'&&D.v.sub!=='EB Theft Removed')return;
- if(x.k==='infra_other_remark'&&D.v.sub!=='Other Fault')return;
- if(!x.g){h+='<div class="f"><span>'+x.l+'</span><div>'+ctl(x)+'</div></div>';return;}
- if(!F[i-1]||F[i-1].g!==x.g)h+='<div class="f"><span>'+x.g+'</span><div class="g">';
- h+=ctl(x);if(!F[i+1]||F[i+1].g!==x.g)h+='</div></div>';});
- return h+'<div class="sticky-submit"><button class="p" '+(busy?'disabled':'')+' onclick="AU.submit()">'+(busy?'Uploading…':'Submit audit')+'</button> <button type="button" '+(busy?'disabled':'')+' onclick="AU.reset()">Reset form</button></div>';}
-function row(r){var o={'Date/Time':new Date(r.at).toLocaleString('en-IN'),'Technician':r.tech};F.forEach(function(x){if(x.k&&!x.ph)o[x.l.replace(/ \*$/,'')]=r.v[x.k]||'';});
- return o;}
-function table(){var a=list();if(!a.length)return '<div class="msg i">No audits found.</div>';var h=Object.keys(row(a[0]));
- return '<div class="tw au" style="max-height:70vh"><table><tr><th>Action</th>'+h.map(function(x){return '<th>'+x+'</th>';}).join('')+'</tr>'+a.map(function(r){var o=row(r);return '<tr><td><button onclick="AU.view(\''+r.id+'\')">View</button> <button onclick="AU.zip(\''+r.id+'\')">ZIP</button></td>'+h.map(function(k){return '<td>'+esc(o[k])+'</td>';}).join('')+'</tr>';}).join('')+'</table></div>';}
-function detail(){var r=R[open.id],o=row(r),edit=!mine();
- return '<button onclick="AU.view()">Back</button> <button class="g" onclick="AU.zip(\''+r.id+'\')">Download site ZIP</button>'+F.map(function(x){if(x.h)return '<h3>'+x.h+'</h3>';var v;
- if(x.k==='theft_removed_date'&&r.v.sub!=='EB Theft Removed')return '';
- if(x.k==='infra_other_remark'&&r.v.sub!=='Other Fault')return '';
- if(x.ph)v=open.p[x.k]?img(open.p[x.k]):'No photo';else if(edit&&x.k==='status')v=sel(' id="e_status"',String(r.v.status||''),ST.map(function(y){return [y,y];}),'Select');else if(edit&&x.k==='rca')v='<textarea rows="4" id="e_'+x.k+'">'+esc(r.v[x.k]||'')+'</textarea>';else v=esc(r.v[x.k]||'');
- return '<div class="f"><span>'+x.l+'</span><div>'+v+'</div></div>';}).join('')+'<p>'+esc(r.tech)+', '+o['Date/Time']+'</p>'+(edit?'<button class="p" onclick="AU.rca()">Save status & remarks</button>':'');}
-function body(){var m=msg?'<div class="msg i">'+esc(msg)+'</div>':'';if(open)return m+'<div class="au">'+detail()+'</div>';
- var bar='<div class="row" style="margin:12px 0"><input placeholder="Site ID / name / technician" value="'+esc(q)+'" onchange="AU.find(this.value)"><button onclick="AU.reload()">Refresh</button><button class="g" onclick="AU.xls()">Export Excel</button><button class="p" onclick="AU.zip()">Download all (ZIP)</button>'+(session.role==='admin'?'<button class="d" onclick="AU.wipe()">Reset audit data</button>':'')+'</div>';
- if(mine())return m+'<div class="au">'+form()+'</div>'+bar+table();
- return m+'<div class="msg i">Upload loss-making site list (columns: Site ID, Site Name, Technician) <input type="file" accept=".csv,.xlsx,.xls" onchange="AU.sites(this)"> Current: '+Object.keys(S).length+' sites.</div>'+bar+table();}
-function paint(){var e=document.getElementById('costRoot');if(e)e.innerHTML=body();}
-function saveAs(b,n){var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click();}
-function safe(s){return String(s||'site').replace(/[^\w-]+/g,'_');}
-function book(a){var w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.json_to_sheet(a.map(row)),'Audit');return w;}
-function photos(id){return api('auditPhotos/'+id).then(function(p){return p||{};});}
-
-window.AU={
- reset:function(){if(!confirm('Clear the whole form, including photos?'))return;D={v:{},p:{},t:{}};keep();msg='';paint();scrollTo(0,0);},
- wipe:function(){if(session.role!=='admin')return;if(prompt('This permanently deletes ALL audits and photos for everyone. Download the ZIP first. Type RESET to confirm.')!=='RESET')return;api('audit','DELETE').then(function(){return api('auditPhotos','DELETE');}).then(function(){R={};msg='All audit data deleted';paint();}).catch(function(e){alert(e.message);});},
- tab:function(x){on=x;open=null;msg='';if(x&&mine()){D={v:{},p:{},t:{}};try{D=JSON.parse(localStorage.getItem('AUD_'+session.tech))||D;}catch(e){}}var c=document.getElementById('costRoot');if(c)c.remove();render();if(x)load();},
- set:function(k,v){var old=D.v[k];D.v[k]=v;if(k==='site'){var s=mySites().filter(function(s){return String(s.id)===v;})[0];D.v.name=s?s.name:'';paint();}if(k==='src'&&old!==v){delete D.v.ipms;delete D.v.dca;delete D.v.dcv;delete D.p.p_ipms;delete D.p.p_sps;paint();}if(k==='rcat'){delete D.v.sub;delete D.v.action;paint();}if(k==='sub'){var l=(RC[D.v.rcat]||{})[v]||[];D.v.action=l.length===1?l[0]:'';if(v!=='EB Theft Removed')delete D.v.theft_removed_date;if(v!=='Other Fault')delete D.v.infra_other_remark;paint();}keep();},
- pic:function(k,el){var file=el.files[0];if(!file)return;var i=new Image();i.onload=function(){var z=Math.min(1,1280/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*z;c.height=i.height*z;c.getContext('2d').drawImage(i,0,0,c.width,c.height);D.p[k]=c.toDataURL('image/jpeg',0.7);D.t[k]=file.lastModified;URL.revokeObjectURL(i.src);keep();paint();};i.src=URL.createObjectURL(file);},
- submit:function(){var miss=F.filter(function(x){return ['ipms','rcat','sub','action','rca','status'].indexOf(x.k)>-1&&!String(D.v[x.k]||'').trim();}).map(function(x){return x.l.replace(/ \*$/,'');});if(miss.length){alert('Please fill: '+miss.join(', '));return;}var main=['p_eb','p_ipms'];if(!D.v.site||!D.v.mstat||!D.v.src||main.some(function(k){return !D.p[k];})){alert('Site ID, meter status, source type and both photos are required');return;}
-  if(D.v.sub==='EB Theft Removed'&&!String(D.v.theft_removed_date||'').trim()){alert('Please fill: EB Theft Removed Date');return;}
-  if(D.v.sub==='Other Fault'&&!String(D.v.infra_other_remark||'').trim()){alert('Please fill: Other Fault Remark');return;}
-  for(var ch=1;ch<=4;ch++){if(String(D.v['c'+ch+'op']||'').trim()){if(!String(D.v['c'+ch+'a']||'').trim()){alert('Channel '+ch+': OPCO select kiya hai, Amp (load) mandatory hai');return;}if(!D.p['p_c'+ch]){alert('Channel '+ch+': OPCO select kiya hai, Channel photo mandatory hai');return;}}}
-  var t=main.map(function(k){return D.t[k];}),gap=+((Math.max.apply(null,t)-Math.min.apply(null,t))/60000).toFixed(1);
-  if(gap>2&&!confirm('Gap between meter photos is '+gap+' minutes. Submit anyway?'))return;
-  var id=Date.now()+'_'+safe(D.v.site),ph={};Object.keys(D.p).forEach(function(k){ph[k]=1;});
-  var r={id:id,at:Date.now(),tk:session.tech,tech:(db.techUsers[session.tech]||{}).name||session.tech,v:D.v,ph:ph,gap:gap};
-  busy=true;paint();api('auditPhotos/'+id,'PUT',D.p).then(function(){return api('audit/'+id,'PUT',r);}).then(function(){R[id]=r;D={v:{},p:{},t:{}};keep();msg='Audit submitted';busy=false;paint();scrollTo(0,0);}).catch(function(e){busy=false;msg='Upload failed, your data is still in the form: '+e.message;paint();scrollTo(0,0);});},
- view:function(id){msg='';if(!id){open=null;return paint();}photos(id).then(function(p){open={id:id,p:p};paint();scrollTo(0,0);}).catch(function(e){alert(e.message);});},
- rca:function(){var r=R[open.id],v={};for(var k in r.v)v[k]=r.v[k];v.rca=document.getElementById('e_rca').value;v.status=document.getElementById('e_status').value;api('audit/'+r.id+'/v','PUT',v).then(function(){r.v=v;msg='Status and remarks saved';paint();}).catch(function(e){alert(e.message);});},
- find:function(v){q=v;paint();},reload:load,
- xls:function(){var a=list();if(!a.length)return alert('No data');XLSX.writeFile(book(a),'Power_Audit.xlsx');},
- zip:function(id){var a=id?[R[id]]:list();if(!a.length)return alert('No data');var z=new JSZip();z.file('Power_Audit.xlsx',XLSX.write(book(a),{type:'array',bookType:'xlsx'}));
-  a.reduce(function(c,r){return c.then(function(){return photos(r.id).then(function(p){var d=z.folder(safe(r.v.site)).folder(new Date(r.at).toISOString().slice(0,10)+'_'+r.id.split('_')[0]);Object.keys(p).forEach(function(k){d.file(safe(P[k])+'.jpg',p[k].split(',')[1],{base64:true});});});});},Promise.resolve()).then(function(){return z.generateAsync({type:'blob'});}).then(function(b){saveAs(b,(id?safe(a[0].v.site):'All_sites')+'_audit.zip');}).catch(function(e){alert(e.message);});},
- sites:function(el){var fr=new FileReader();fr.onload=function(){var o={};XLSX.utils.sheet_to_json(XLSX.read(fr.result,{type:'array'}).Sheets[XLSX.read(fr.result,{type:'array'}).SheetNames[0]],{defval:''}).forEach(function(x,i){var n={};for(var k in x)n[nh(k)]=x[k];var sid=n.siteid||n.indusid;if(sid)o['s'+i]={id:String(sid),name:n.sitename||'',tech:n.technician||n.technicianname||n.tech||''};});
-  if(!Object.keys(o).length)return alert('Site ID column not found');api('auditSites','PUT',o).then(function(){S=o;msg=Object.keys(o).length+' sites uploaded';paint();}).catch(function(e){alert(e.message);});};fr.readAsArrayBuffer(el.files[0]);},
- zoom:function(src){var d=document.createElement('div');d.style.cssText='position:fixed;inset:0;background:#000d;z-index:99999;display:flex;align-items:center;justify-content:center';var i=new Image();i.src=src;i.style.cssText='max-width:96%;max-height:96%';d.appendChild(i);d.onclick=function(){d.remove();};document.body.appendChild(d);}
-};
-['techView','viewerView','adminView'].forEach(function(n){var o=window[n];window[n]=function(){
- var tabs='<div class="tabs"><button class="'+(on?'':'on')+'" onclick="AU.tab(false)">Dashboard</button><button class="'+(on?'on':'')+'" onclick="AU.tab(true)">💰 Cost Opt.</button></div>';
- return on?tabs+'<div class="row"><b>Site Power Audit</b><span style="flex:1"></span><button class="d" onclick="AU.tab(false);logout()">Logout</button></div><div id="costRoot">'+body()+'</div>':tabs+o();};});
-var _r=window.render;window.render=function(e){if(!session)on=false;if(on&&document.getElementById('costRoot'))return;return _r(e);};
-render();
+  var dcMode=false, dcSite='', dcTotal='', dcCh=[{op:'',amp:'',ph:''},{op:'',amp:'',ph:''},{op:'',amp:'',ph:''},{op:'',amp:'',ph:''}], dcQ='', dcMsg='';
+  var OPCOS=['Airtel','Jio','VIL','BSNL','MUX','Other','Airtel+VIL'];
+  function dcSites(){
+    var arr=(db.sites||[]).slice();
+    if(session && session.role==='tech' && session.tech){ arr=arr.filter(function(s){ return nkey(s.tech)===session.tech; }); }
+    arr.sort(function(a,b){ return String(a.indus||'').localeCompare(String(b.indus||''),undefined,{numeric:true}); });
+    return arr;
+  }
+  function dcSiteName(){ var s=dcSites().filter(function(x){ return String(x.indus)===String(dcSite); })[0]; return s?s.site:''; }
+  function dcSave(){
+    if(!db.dcLoad) db.dcLoad=[];
+    try{ store.set(KEY, JSON.stringify(db)); }catch(e){}
+    try{ remotePut('dcLoad', db.dcLoad); }catch(e){}
+    try{ touchMeta(); }catch(e){}
+  }
+  function dcPic(idx, el){
+    var f=el.files && el.files[0]; if(!f) return;
+    var img=new Image();
+    img.onload=function(){
+      var z=Math.min(1, 1280/Math.max(img.width,img.height));
+      var c=document.createElement('canvas'); c.width=Math.max(1,img.width*z); c.height=Math.max(1,img.height*z);
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      dcCh[idx].ph=c.toDataURL('image/jpeg',0.7); URL.revokeObjectURL(img.src); dcPaint();
+    };
+    img.src=URL.createObjectURL(f);
+  }
+  function dcReset(){ dcSite=''; dcTotal=''; dcCh=[{op:'',amp:'',ph:''},{op:'',amp:'',ph:''},{op:'',amp:'',ph:''},{op:'',amp:'',ph:''}]; dcMsg=''; }
+  function dcSubmit(){
+    var errs=[];
+    if(!dcSite) errs.push('Site ID select karo');
+    if(!dcTotal) errs.push('Total Operator bharo');
+    var filled=dcCh.filter(function(c){ return !!String(c.op||'').trim(); });
+    if(dcTotal && filled.length!==Number(dcTotal)) errs.push('Total Operator = '+dcTotal+' hai, to channel me bhi '+dcTotal+' OPCO bhare hone chahiye. Abhi '+filled.length+' bhare hain.');
+    dcCh.forEach(function(c,i){
+      if(c.op){
+        if(!String(c.amp||'').trim()) errs.push('Channel '+(i+1)+' ('+c.op+') me Amp bharna jaruri hai');
+        if(!c.ph) errs.push('Channel '+(i+1)+' ('+c.op+') me photo jaruri hai');
+      }
+      if(!c.op && (String(c.amp||'').trim() || c.ph)) errs.push('Channel '+(i+1)+': Amp/Photo bhara hai to pehle OPCO select karo');
+    });
+    if(errs.length){ dcMsg='<div class="msg e">'+errs.join('<br>')+'</div>'; dcPaint(); return; }
+    if(!db.dcLoad) db.dcLoad=[];
+    var techName=(session&&session.tech)?((db.techUsers[session.tech]||{}).name||session.tech):(session&&session.card?('Card '+session.card):'Admin');
+    db.dcLoad.unshift({id:'DC'+Date.now(), at:Date.now(), site:String(dcSite), name:dcSiteName(), tech:techName, total:Number(dcTotal), ch:JSON.parse(JSON.stringify(dcCh))});
+    dcSave(); dcMsg='<div class="msg o">DC Load submit ho gaya - '+dcSiteName()+' ('+dcSite+')</div>'; dcReset(); dcPaint(); window.scrollTo(0,0);
+  }
+  function dcRowHtml(r){
+    var cells='<td class="dc-f1">'+esc(r.site)+'</td><td class="dc-f2">'+esc(r.name)+'</td><td>'+esc(r.total)+'</td><td>'+esc(r.tech||'')+'</td><td style="white-space:nowrap">'+fmtDate(r.at)+'</td>';
+    for(var i=0;i<4;i++){
+      var c=(r.ch&&r.ch[i])||{op:'',amp:'',ph:''};
+      cells+='<td>'+(c.op?esc(c.op)+' / '+esc(c.amp)+' A'+(c.ph?'<br><img src="'+c.ph+'" style="width:70px;cursor:zoom-in" onclick="window.DCZOOM && DCZOOM(this.src)">':''):'-')+'</td>';
+    }
+    return '<tr>'+cells+'</tr>';
+  }
+  function dcListHtml(){
+    var list=(db.dcLoad||[]).slice();
+    if(session && session.role==='tech' && session.tech){
+      var myName=((db.techUsers[session.tech]||{}).name||'');
+      list=list.filter(function(r){ return r.tech===myName || (r.site && dcSites().some(function(s){ return String(s.indus)===String(r.site); })); });
+    }
+    if(dcQ.trim()){
+      var q=dcQ.trim().toLowerCase();
+      list=list.filter(function(r){ return (String(r.site)+' '+String(r.name)+' '+String(r.tech)).toLowerCase().indexOf(q)>-1; });
+    }
+    if(!list.length) return '<div class="msg i">Abhi koi DC Load entry nahi hai.</div>';
+    return '<div class="tw" style="overflow:auto"><table class="dc-tbl"><thead class="nofilter"><tr><th class="dc-f1">Site ID</th><th class="dc-f2">Site Name</th><th>Total Op.</th><th>Tech</th><th>Date/Time</th><th>Channel 1<br><small>OPCO / Amp</small></th><th>Channel 2<br><small>OPCO / Amp</small></th><th>Channel 3<br><small>OPCO / Amp</small></th><th>Channel 4<br><small>OPCO / Amp</small></th></tr></thead><tbody>'+list.map(dcRowHtml).join('')+'</tbody></table></div>';
+  }
+  function dcFormHtml(){
+    var opts=dcSites().map(function(s){ return '<option value="'+esc(s.indus)+'"'+(String(s.indus)===String(dcSite)?' selected':'')+'>'+esc(s.indus)+' - '+esc(s.site)+'</option>'; }).join('');
+    var chHtml='';
+    for(var i=0;i<4;i++){
+      var c=dcCh[i];
+      chHtml+='<div class="card" style="max-width:none;margin:0"><h2 style="font-size:15px">Channel '+(i+1)+'</h2>'
+        +'<label>OPCO * (select karne par Amp + Photo mandatory)</label><select onchange="window.DCSETC('+i+',\'op\',this.value)">'
+        +'<option value="">-- Select OPCO --</option>'+OPCOS.map(function(o){ return '<option'+(c.op===o?' selected':'')+'>'+o+'</option>'; }).join('')+'</select>'
+        +'<label>Amp *</label><input type="number" inputmode="decimal" placeholder="Amp likho" value="'+esc(c.amp)+'" onchange="window.DCSETC('+i+',\'amp\',this.value)">'
+        +'<label>Photo *</label><div class="row"><label style="display:inline-block;border:1px solid #888;border-radius:8px;padding:9px 14px;cursor:pointer">📷 Camera<input type="file" accept="image/*" capture="environment" style="display:none" onchange="window.DCPIC('+i+',this)"></label>'
+        +'<label style="display:inline-block;border:1px solid #888;border-radius:8px;padding:9px 14px;cursor:pointer">🖼 Gallery / Upload<input type="file" accept="image/*" style="display:none" onchange="window.DCPIC('+i+',this)"></label></div>'
+        +(c.ph?'<img src="'+c.ph+'" style="width:130px;margin-top:6px;cursor:zoom-in" onclick="window.DCZOOM && DCZOOM(this.src)">':'')
+        +'</div>';
+    }
+    var canEdit = !!(session && (session.role==='tech' || session.role==='admin' || session.role==='filler'));
+    return '<div class="msg i">Site ID select karo — Site Name apne aap aa jayega. Pehle <b>Total Operator</b> bharo, phir utne hi channel bharo. Jitne Total Operator honge, utne hi channel me OPCO + Amp + Photo hona chahiye. <b>Channel 2 bhi akele bhar sakte ho</b> — bas count Total ke barabar hona chahiye.</div>'
+      +dcMsg
+      +(canEdit?('<div class="grid3"><div class="card" style="max-width:none;margin:0"><label>Site ID *</label><select onchange="window.DCSETSITE(this.value)"><option value="">-- Site ID select karo --</option>'+opts+'</select>'
+      +'<label>Site Name (auto)</label><input readonly placeholder="Auto-filled" value="'+esc(dcSiteName())+'">'
+      +'<label>Total Operator *</label><select onchange="window.DCSETTOTAL(this.value)"><option value="">-- Total Operator --</option><option value="1"'+(dcTotal==='1'?' selected':'')+'>1</option><option value="2"'+(dcTotal==='2'?' selected':'')+'>2</option><option value="3"'+(dcTotal==='3'?' selected':'')+'>3</option><option value="4"'+(dcTotal==='4'?' selected':'')+'>4</option></select></div>'+chHtml+'</div>'
+      +'<div class="sticky-submit"><button class="g" onclick="window.DCSUB()">Submit DC Load</button> <button type="button" onclick="window.DCRESET()">Reset form</button></div>'):'<div class="msg i">Ye view sirf dekhne ke liye hai.</div>')
+      +'<h2 style="font-size:15px;margin:16px 0 8px">DC Load Entries ('+(db.dcLoad||[]).length+')</h2>'
+      +'<div class="row" style="margin-bottom:10px"><input class="grow" placeholder="Search: Site ID / Site Name / Tech" value="'+esc(dcQ)+'" oninput="window.DCQ(this.value)"></div>'
+      +dcListHtml();
+  }
+  function dcPaint(){
+    var app=document.getElementById('app'); if(!app) return;
+    app.innerHTML='<div class="row" style="margin-bottom:10px"><b>⚡ DC Load Collect</b><span style="flex:1"></span><button onclick="window.DCBACK()">⬅ Back</button><button class="d" onclick="logout()">Logout</button></div>'+dcFormHtml();
+    var h=document.getElementById('hdr'); if(h && session){ /* header badge same rehne do */ }
+  }
+  window.DCSETSITE=function(v){ dcSite=v; dcPaint(); };
+  window.DCSETTOTAL=function(v){ dcTotal=v; dcPaint(); };
+  window.DCSETC=function(i,f,v){ dcCh[i][f]=v; if(f==='op'&&!v){ dcCh[i].amp=''; dcCh[i].ph=''; } dcPaint(); };
+  window.DCPIC=function(i,el){ dcPic(i,el); };
+  window.DCSUB=function(){ dcSubmit(); };
+  window.DCRESET=function(){ dcReset(); dcPaint(); };
+  window.DCQ=function(v){ dcQ=v; dcPaint(); };
+  window.DCBACK=function(){ dcMode=false; render(); };
+  window.DCOPEN=function(){ dcMode=true; dcPaint(); };
+  window.DCZOOM=function(src){ var d=document.createElement('div'); d.style.cssText='position:fixed;inset:0;background:#000d;z-index:99999;display:flex;align-items:center;justify-content:center'; var im=new Image(); im.src=src; im.style.cssText='max-width:96%;max-height:96%'; d.appendChild(im); d.onclick=function(){ d.remove(); }; document.body.appendChild(d); };
+  /* Floating DC Load button - baaki UI me koi change nahi */
+  var _origRender=window.render;
+  window.render=function(e){
+    if(dcMode){ dcPaint(); return; }
+    var out=_origRender(e);
+    try{
+      if(session && (session.role==='tech'||session.role==='admin'||session.role==='viewer'||session.role==='filler')){
+        var old=document.getElementById('dcFab'); if(old) old.remove();
+        var b=document.createElement('button');
+        b.id='dcFab'; b.textContent='⚡ DC Load';
+        b.style.cssText='position:fixed;right:12px;bottom:14px;z-index:9997;background:#2563eb;color:#fff;border:0;border-radius:999px;padding:12px 16px;font-weight:800;box-shadow:0 8px 20px rgba(0,0,0,.3)';
+        b.onclick=function(){ window.DCOPEN(); };
+        document.body.appendChild(b);
+      } else { var o2=document.getElementById('dcFab'); if(o2) o2.remove(); }
+    }catch(err){}
+    return out;
+  };
+  /* DC Load list table: Site ID + Site Name freeze, baaki right scroll */
+  var st=document.createElement('style');
+  st.textContent='.dc-tbl{border-collapse:collapse!important} .dc-tbl th,.dc-tbl td{border:1px solid #cbd5e1!important;padding:6px 8px!important;vertical-align:top;white-space:normal!important} .dc-tbl th.dc-f1,.dc-tbl td.dc-f1{position:sticky!important;left:0!important;z-index:3!important;background:#fff!important;min-width:110px} .dc-tbl th.dc-f2,.dc-tbl td.dc-f2{position:sticky!important;left:110px!important;z-index:3!important;background:#fff!important;min-width:170px} .dc-tbl thead th.dc-f1,.dc-tbl thead th.dc-f2{background:#1f2937!important;color:#fff!important;z-index:4!important}';
+  document.head.appendChild(st);
 })();
 </script>
+
 </body>
 </html>
