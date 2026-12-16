@@ -717,7 +717,7 @@ function load(){
 var db=load();
 var session=null;
 try{ session=JSON.parse(store.get(SKEY)||'null'); }catch(e){}
-var DB_URL='https://vrpower-diesel-default-rtdb.asia-southeast1.firebasedatabase.app';
+var DB_URL='https://vrpe-diesel-filling-default-rtdb.firebaseio.com';
 var pending=0, lastRemote=null, lastMetaTs=0;
 function remotePut(path,v){
   if(!DB_URL) return;
