@@ -1829,10 +1829,15 @@ try{ render(); }catch(e){
     if(Number(r.smps)===2) p.push({n:2, total:r.total2, dbl:r.dbl2, ch:r.ch2||[]});
     return p;
   }
+  function dcAmp(ch){ /* channel Amp ka jod */
+    var s=(ch||[]).reduce(function(a,c){ return a+((c&&c.op&&parseFloat(c.amp))||0); },0);
+    return Math.round(s*100)/100;
+  }
+  function dcLoadOf(r){ return Math.round(dcParts(r).reduce(function(a,x){ return a+dcAmp(x.ch); },0)*100)/100; }
   function dcRowHtml(r){
     var p=dcParts(r), span=' rowspan="'+p.length+'"';
     return p.map(function(x,k){
-      var cells=k?'':'<td class="dc-f1"'+span+'>'+esc(r.site)+'</td><td class="dc-f2"'+span+'>'+esc(r.name)+'</td><td'+span+'>'+esc(r.total)+'</td><td'+span+'>'+esc(r.tech||'')+'</td><td'+span+' style="white-space:nowrap">'+fmtDate(r.at)+'</td>';
+      var cells=k?'':'<td class="dc-f1"'+span+'>'+esc(r.site)+'</td><td class="dc-f2"'+span+'>'+esc(r.name)+'</td><td'+span+'>'+esc(r.total)+'</td><td'+span+'><b>'+dcLoadOf(r)+' A</b></td><td'+span+'>'+esc(r.tech||'')+'</td><td'+span+' style="white-space:nowrap">'+fmtDate(r.at)+'</td>';
       cells+='<td>SMPS '+x.n+'</td>';
       for(var i=0;i<4;i++){
         var c=x.ch[i]||{op:'',amp:''};
@@ -1845,19 +1850,27 @@ try{ render(); }catch(e){
   function dcExcel(){
     var list=dcList(); if(!list.length){ alert('Export ke liye koi entry nahi hai'); return; }
     if(!window.XLSX){ alert('Excel library load nahi hui - internet check karo'); return; }
-    var head=['Site ID','Site Name','Tech','Date/Time','Total Operator','Total SMPS','SMPS No','SMPS Operator','Double Channel'];
-    for(var i=1;i<=4;i++) head.push('CH'+i+' OPCO','CH'+i+' Amp');
+    var head=['Site ID','Site Name','Tech','Date/Time','Total Operator','Total SMPS','Total DC Load (A)'];
+    [1,2].forEach(function(n){
+      var p='SMPS'+n+' ';
+      head.push(p+'Operator',p+'Double Channel');
+      for(var i=1;i<=4;i++) head.push(p+'CH'+i+' OPCO',p+'CH'+i+' Amp');
+      head.push(p+'Load (A)');
+    });
     var rows=[head];
-    list.forEach(function(r){
+    list.forEach(function(r){ /* ek entry = ek row */
       var p=dcParts(r);
-      p.forEach(function(x){
-        var row=[r.site,r.name,r.tech||'',new Date(r.at).toLocaleString('en-IN'),r.total,p.length,x.n,x.total,x.dbl?'Yes':'No'];
+      var row=[r.site,r.name,r.tech||'',new Date(r.at).toLocaleString('en-IN'),r.total,p.length,dcLoadOf(r)];
+      [0,1].forEach(function(k){
+        var x=p[k];
+        row.push(x?x.total:'', x?(x.dbl?'Yes':'No'):'');
         for(var i=0;i<4;i++){
-          var c=x.ch[i]||{};
+          var c=(x&&x.ch[i])||{};
           row.push(c.op||'', c.op?(isNaN(Number(c.amp))?c.amp:Number(c.amp)):'');
         }
-        rows.push(row);
+        row.push(x?dcAmp(x.ch):'');
       });
+      rows.push(row);
     });
     var ws=XLSX.utils.aoa_to_sheet(rows), wb=XLSX.utils.book_new();
     ws['!cols']=head.map(function(h){ return {wch:16}; });
@@ -1878,7 +1891,7 @@ try{ render(); }catch(e){
   function dcListHtml(){
     var list=dcList();
     if(!list.length) return '<div class="msg i">Abhi koi DC Load entry nahi hai.</div>';
-    return '<div class="tw" style="overflow:auto"><table class="dc-tbl"><thead class="nofilter"><tr><th class="dc-f1">Site ID</th><th class="dc-f2">Site Name</th><th>Total Op.</th><th>Tech</th><th>Date/Time</th><th>SMPS</th><th>Channel 1<br><small>OPCO / Amp</small></th><th>Channel 2<br><small>OPCO / Amp</small></th><th>Channel 3<br><small>OPCO / Amp</small></th><th>Channel 4<br><small>OPCO / Amp</small></th></tr></thead><tbody>'+list.map(dcRowHtml).join('')+'</tbody></table></div>';
+    return '<div class="tw" style="overflow:auto"><table class="dc-tbl"><thead class="nofilter"><tr><th class="dc-f1">Site ID</th><th class="dc-f2">Site Name</th><th>Total Op.</th><th>Total DC Load</th><th>Tech</th><th>Date/Time</th><th>SMPS</th><th>Channel 1<br><small>OPCO / Amp</small></th><th>Channel 2<br><small>OPCO / Amp</small></th><th>Channel 3<br><small>OPCO / Amp</small></th><th>Channel 4<br><small>OPCO / Amp</small></th></tr></thead><tbody>'+list.map(dcRowHtml).join('')+'</tbody></table></div>';
   }
   function dcFormHtml(){
     var opts=dcSites().map(function(s){ return '<option value="'+esc(s.indus)+'"'+(String(s.indus)===String(dcSite)?' selected':'')+'>'+esc(s.indus)+' - '+esc(s.site)+'</option>'; }).join('');
@@ -1903,6 +1916,7 @@ try{ render(); }catch(e){
       +'<label>Site Name (auto)</label><input readonly placeholder="Auto-filled" value="'+esc(dcSiteName())+'">'
       +'<label>SMPS *</label><select onchange="window.DCSETSMPS(this.value)"><option value="">-- SMPS 1 ya 2 --</option><option value="1"'+(dcSmps==='1'?' selected':'')+'>1</option><option value="2"'+(two?' selected':'')+'>2</option></select>'
       +totSel(two?'SMPS 1 Total Operator':'Total Operator',dcTotal,'DCSETTOTAL')+'</div>'+chHtml+'</div>'
+      +'<div class="msg i" style="font-size:17px"><b>Total DC Load: '+dcAmp(two?dcCh:dcCh.slice(0,4))+' A</b>'+(two?' (SMPS 1: '+dcAmp(dcCh.slice(0,4))+' A + SMPS 2: '+dcAmp(dcCh.slice(4,8))+' A)':'')+'</div>'
       +'<div class="sticky-submit"><button class="g" onclick="window.DCSUB()">Submit DC Load</button> <button type="button" onclick="window.DCRESET()">Reset form</button></div>'):'<div class="msg i">Ye view sirf dekhne ke liye hai.</div>')
       +'<h2 style="font-size:15px;margin:16px 0 8px">DC Load Entries ('+(db.dcLoad||[]).length+')</h2>'
       +'<div class="row" style="margin-bottom:10px"><button class="g" onclick="window.DCXLS()">⬇ Excel Export</button></div>'
