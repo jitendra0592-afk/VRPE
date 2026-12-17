@@ -1780,6 +1780,7 @@ try{ render(); }catch(e){
 /* ===== DC LOAD COLLECT (Cost Opt. hataya gaya, baaki file same) ===== */
 (function(){
   var dcMode=false, dcSite='', dcTotal='', dcSmps='', dcTotal2='', dcDbl=[false,false], dcCh=dcBlank(), dcQ='', dcMsg='';
+  var DC_PHOTO=false; /* photo option wapas chahiye to true karein */
   var OPCOS=['Airtel','Jio','VIL','BSNL','MUX','Other','Airtel+VIL'];
   function dcBlank(){ var a=[]; for(var i=0;i<8;i++) a.push({op:'',amp:'',ph:''}); return a; } /* 0-3 = SMPS 1, 4-7 = SMPS 2 */
   function dcSites(){
@@ -1825,9 +1826,9 @@ try{ render(); }catch(e){
       list.forEach(function(c,i){
         if(c.op){
           if(!String(c.amp||'').trim()) errs.push(pre+'Channel '+(i+1)+' ('+c.op+') me Amp bharna jaruri hai');
-          if(!c.ph) errs.push(pre+'Channel '+(i+1)+' ('+c.op+') me photo jaruri hai');
+          if(DC_PHOTO && !c.ph) errs.push(pre+'Channel '+(i+1)+' ('+c.op+') me photo jaruri hai');
         }
-        if(!c.op && (String(c.amp||'').trim() || c.ph)) errs.push(pre+'Channel '+(i+1)+': Amp/Photo bhara hai to pehle OPCO select karo');
+        if(!c.op && (String(c.amp||'').trim() || c.ph)) errs.push(pre+'Channel '+(i+1)+': '+(DC_PHOTO?'Amp/Photo':'Amp')+' bhara hai to pehle OPCO select karo');
       });
     });
     if(errs.length){ dcMsg='<div class="msg e">'+errs.join('<br>')+'</div>'; dcPaint(); return; }
@@ -1928,16 +1929,16 @@ try{ render(); }catch(e){
       if(two && i===0) chHtml+='<h2 style="grid-column:1/-1;font-size:16px;margin:4px 0">SMPS 1</h2>';
       if(i===4) chHtml+='<h2 style="grid-column:1/-1;font-size:16px;margin:12px 0 4px">SMPS 2</h2><div class="card" style="max-width:none;margin:0">'+totSel('SMPS 2 Total Operator',dcTotal2,'DCSETTOTAL2')+'</div>';
       chHtml+='<div class="card" style="max-width:none;margin:0"><h2 style="font-size:15px">'+(two?'SMPS '+(i<4?1:2)+' - ':'')+'Channel '+(i%4+1)+'</h2>'
-        +'<label>OPCO * (select karne par Amp + Photo mandatory)</label><select onchange="window.DCSETC('+i+',\'op\',this.value)">'
+        +'<label>OPCO * (select karne par '+(DC_PHOTO?'Amp + Photo':'Amp')+' mandatory)</label><select onchange="window.DCSETC('+i+',\'op\',this.value)">'
         +'<option value="">-- Select OPCO --</option>'+OPCOS.map(function(o){ return '<option'+(c.op===o?' selected':'')+'>'+o+'</option>'; }).join('')+'</select>'
         +'<label>Amp *</label><input type="number" inputmode="decimal" placeholder="Amp likho" value="'+esc(c.amp)+'" onchange="window.DCSETC('+i+',\'amp\',this.value)">'
-        +'<label>Photo *</label><div class="row"><label style="display:inline-block;border:1px solid #888;border-radius:8px;padding:9px 14px;cursor:pointer">📷 Camera<input type="file" accept="image/*" capture="environment" style="display:none" onchange="window.DCPIC('+i+',this)"></label>'
+        +(!DC_PHOTO?'':'<label>Photo *</label><div class="row"><label style="display:inline-block;border:1px solid #888;border-radius:8px;padding:9px 14px;cursor:pointer">📷 Camera<input type="file" accept="image/*" capture="environment" style="display:none" onchange="window.DCPIC('+i+',this)"></label>'
         +'<label style="display:inline-block;border:1px solid #888;border-radius:8px;padding:9px 14px;cursor:pointer">🖼 Gallery / Upload<input type="file" accept="image/*" style="display:none" onchange="window.DCPIC('+i+',this)"></label></div>'
         +(c.ph?'<img src="'+c.ph+'" style="width:130px;margin-top:6px;cursor:zoom-in" onclick="window.DCZOOM && DCZOOM(this.src)">':'')
-        +'</div>';
+        )+'</div>';
     }
     var canEdit = !!(session && (session.role==='tech' || session.role==='admin' || session.role==='filler'));
-    return '<div class="msg i">Site ID select karo — Site Name apne aap aa jayega. Pehle <b>Total Operator</b> bharo, phir utne hi channel bharo. Jitne Total Operator honge, utne hi channel me OPCO + Amp + Photo hona chahiye. Kisi OPCO ke 2 channel hain to <b>Same OPCO double channel</b> tick karo. <b>Channel 2 bhi akele bhar sakte ho</b> — bas count Total ke barabar hona chahiye.</div>'
+    return '<div class="msg i">Site ID select karo — Site Name apne aap aa jayega. Pehle <b>Total Operator</b> bharo, phir utne hi channel bharo. Jitne Total Operator honge, utne hi channel me OPCO + '+(DC_PHOTO?'Amp + Photo':'Amp')+' hona chahiye. Kisi OPCO ke 2 channel hain to <b>Same OPCO double channel</b> tick karo. <b>Channel 2 bhi akele bhar sakte ho</b> — bas count Total ke barabar hona chahiye.</div>'
       +dcMsg
       +(canEdit?('<div class="grid3"><div class="card" style="max-width:none;margin:0"><label>Site ID *</label><select onchange="window.DCSETSITE(this.value)"><option value="">-- Site ID select karo --</option>'+opts+'</select>'
       +'<label>Site Name (auto)</label><input readonly placeholder="Auto-filled" value="'+esc(dcSiteName())+'">'
@@ -1945,7 +1946,7 @@ try{ render(); }catch(e){
       +totSel(two?'SMPS 1 Total Operator':'Total Operator',dcTotal,'DCSETTOTAL')+'</div>'+chHtml+'</div>'
       +'<div class="sticky-submit"><button class="g" onclick="window.DCSUB()">Submit DC Load</button> <button type="button" onclick="window.DCRESET()">Reset form</button></div>'):'<div class="msg i">Ye view sirf dekhne ke liye hai.</div>')
       +'<h2 style="font-size:15px;margin:16px 0 8px">DC Load Entries ('+(db.dcLoad||[]).length+')</h2>'
-      +'<div class="row" style="margin-bottom:10px"><button class="g" onclick="window.DCXLS()">⬇ Excel Export</button> <button class="g" onclick="window.DCZIP()">⬇ Photos ZIP</button> <button onclick="window.DCBKP()">⬇ Backup</button></div>'
+      +'<div class="row" style="margin-bottom:10px"><button class="g" onclick="window.DCXLS()">⬇ Excel Export</button> '+((db.dcLoad||[]).some(function(r){ return (r.ch||[]).concat(r.ch2||[]).some(function(c){ return c&&c.ph; }); })?'<button class="g" onclick="window.DCZIP()">⬇ Photos ZIP</button> ':'')+'<button onclick="window.DCBKP()">⬇ Backup</button></div>'
       +'<div class="row" style="margin-bottom:10px"><input class="grow" placeholder="Search: Site ID / Site Name / Tech" value="'+esc(dcQ)+'" oninput="window.DCQ(this.value)"></div>'
       +dcListHtml();
   }
