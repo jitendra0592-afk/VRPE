@@ -1779,8 +1779,9 @@ try{ render(); }catch(e){
 <script>
 /* ===== DC LOAD COLLECT (Cost Opt. hataya gaya, baaki file same) ===== */
 (function(){
-  var dcMode=false, dcSite='', dcTotal='', dcCh=[{op:'',amp:'',ph:''},{op:'',amp:'',ph:''},{op:'',amp:'',ph:''},{op:'',amp:'',ph:''}], dcQ='', dcMsg='';
+  var dcMode=false, dcSite='', dcTotal='', dcSmps='', dcTotal2='', dcDbl=[false,false], dcCh=dcBlank(), dcQ='', dcMsg='';
   var OPCOS=['Airtel','Jio','VIL','BSNL','MUX','Other','Airtel+VIL'];
+  function dcBlank(){ var a=[]; for(var i=0;i<8;i++) a.push({op:'',amp:'',ph:''}); return a; } /* 0-3 = SMPS 1, 4-7 = SMPS 2 */
   function dcSites(){
     var arr=(db.sites||[]).slice();
     if(session && session.role==='tech' && session.tech){ arr=arr.filter(function(s){ return nkey(s.tech)===session.tech; }); }
@@ -1805,35 +1806,101 @@ try{ render(); }catch(e){
     };
     img.src=URL.createObjectURL(f);
   }
-  function dcReset(){ dcSite=''; dcTotal=''; dcCh=[{op:'',amp:'',ph:''},{op:'',amp:'',ph:''},{op:'',amp:'',ph:''},{op:'',amp:'',ph:''}]; dcMsg=''; }
+  function dcReset(){ dcSite=''; dcTotal=''; dcSmps=''; dcTotal2=''; dcDbl=[false,false]; dcCh=dcBlank(); dcMsg=''; }
   function dcSubmit(){
     var errs=[];
     if(!dcSite) errs.push('Site ID select karo');
-    if(!dcTotal) errs.push('Total Operator bharo');
-    var filled=dcCh.filter(function(c){ return !!String(c.op||'').trim(); });
-    if(dcTotal && filled.length!==Number(dcTotal)) errs.push('Total Operator = '+dcTotal+' hai, to channel me bhi '+dcTotal+' OPCO bhare hone chahiye. Abhi '+filled.length+' bhare hain.');
-    dcCh.forEach(function(c,i){
-      if(c.op){
-        if(!String(c.amp||'').trim()) errs.push('Channel '+(i+1)+' ('+c.op+') me Amp bharna jaruri hai');
-        if(!c.ph) errs.push('Channel '+(i+1)+' ('+c.op+') me photo jaruri hai');
+    if(!dcSmps) errs.push('SMPS 1 hai ya 2, select karo');
+    var two=dcSmps==='2';
+    (two?[0,1]:[0]).forEach(function(n){
+      var tot=n?dcTotal2:dcTotal, pre=two?'SMPS '+(n+1)+' - ':'', list=dcCh.slice(n*4,n*4+4);
+      if(!tot) errs.push(pre+'Total Operator bharo');
+      var filled=list.filter(function(c){ return !!String(c.op||'').trim(); });
+      if(tot && dcDbl[n]){
+        var uniq=filled.map(function(c){ return c.op; }).filter(function(o,i,a){ return a.indexOf(o)===i; }).length;
+        if(uniq!==Number(tot)) errs.push(pre+'Total Operator = '+tot+' hai, to channel me '+tot+' alag OPCO hone chahiye. Abhi '+uniq+' hain.');
+        else if(filled.length<=Number(tot)) errs.push(pre+'Double channel tick hai, to kisi ek OPCO ke 2 channel bharo, ya tick hata do');
       }
-      if(!c.op && (String(c.amp||'').trim() || c.ph)) errs.push('Channel '+(i+1)+': Amp/Photo bhara hai to pehle OPCO select karo');
+      else if(tot && filled.length!==Number(tot)) errs.push(pre+'Total Operator = '+tot+' hai, to channel me bhi '+tot+' OPCO bhare hone chahiye. Abhi '+filled.length+' bhare hain.');
+      list.forEach(function(c,i){
+        if(c.op){
+          if(!String(c.amp||'').trim()) errs.push(pre+'Channel '+(i+1)+' ('+c.op+') me Amp bharna jaruri hai');
+          if(!c.ph) errs.push(pre+'Channel '+(i+1)+' ('+c.op+') me photo jaruri hai');
+        }
+        if(!c.op && (String(c.amp||'').trim() || c.ph)) errs.push(pre+'Channel '+(i+1)+': Amp/Photo bhara hai to pehle OPCO select karo');
+      });
     });
     if(errs.length){ dcMsg='<div class="msg e">'+errs.join('<br>')+'</div>'; dcPaint(); return; }
     if(!db.dcLoad) db.dcLoad=[];
     var techName=(session&&session.tech)?((db.techUsers[session.tech]||{}).name||session.tech):(session&&session.card?('Card '+session.card):'Admin');
-    db.dcLoad.unshift({id:'DC'+Date.now(), at:Date.now(), site:String(dcSite), name:dcSiteName(), tech:techName, total:Number(dcTotal), ch:JSON.parse(JSON.stringify(dcCh))});
+    db.dcLoad.unshift({id:'DC'+Date.now(), at:Date.now(), site:String(dcSite), name:dcSiteName(), tech:techName, total:Number(dcTotal)+(two?Number(dcTotal2):0), smps:Number(dcSmps), total1:Number(dcTotal), total2:two?Number(dcTotal2):0, dbl1:dcDbl[0]?1:0, dbl2:(two&&dcDbl[1])?1:0, ch:JSON.parse(JSON.stringify(dcCh.slice(0,4))), ch2:two?JSON.parse(JSON.stringify(dcCh.slice(4,8))):null});
     dcSave(); dcMsg='<div class="msg o">DC Load submit ho gaya - '+dcSiteName()+' ('+dcSite+')</div>'; dcReset(); dcPaint(); window.scrollTo(0,0);
   }
-  function dcRowHtml(r){
-    var cells='<td class="dc-f1">'+esc(r.site)+'</td><td class="dc-f2">'+esc(r.name)+'</td><td>'+esc(r.total)+'</td><td>'+esc(r.tech||'')+'</td><td style="white-space:nowrap">'+fmtDate(r.at)+'</td>';
-    for(var i=0;i<4;i++){
-      var c=(r.ch&&r.ch[i])||{op:'',amp:'',ph:''};
-      cells+='<td>'+(c.op?esc(c.op)+' / '+esc(c.amp)+' A'+(c.ph?'<br><img src="'+c.ph+'" style="width:70px;cursor:zoom-in" onclick="window.DCZOOM && DCZOOM(this.src)">':''):'-')+'</td>';
-    }
-    return '<tr>'+cells+'</tr>';
+  function dcParts(r){ /* purani entries = 1 SMPS */
+    var p=[{n:1, total:r.total1||r.total, dbl:r.dbl1, ch:r.ch||[]}];
+    if(Number(r.smps)===2) p.push({n:2, total:r.total2, dbl:r.dbl2, ch:r.ch2||[]});
+    return p;
   }
-  function dcListHtml(){
+  function dcRowHtml(r){
+    var p=dcParts(r), span=' rowspan="'+p.length+'"';
+    return p.map(function(x,k){
+      var cells=k?'':'<td class="dc-f1"'+span+'>'+esc(r.site)+'</td><td class="dc-f2"'+span+'>'+esc(r.name)+'</td><td'+span+'>'+esc(r.total)+'</td><td'+span+'>'+esc(r.tech||'')+'</td><td'+span+' style="white-space:nowrap">'+fmtDate(r.at)+'</td>';
+      cells+='<td>SMPS '+x.n+'</td>';
+      for(var i=0;i<4;i++){
+        var c=x.ch[i]||{op:'',amp:'',ph:''};
+        cells+='<td>'+(c.op?esc(c.op)+' / '+esc(c.amp)+' A'+(c.ph?'<br><img src="'+c.ph+'" style="width:70px;cursor:zoom-in" onclick="window.DCZOOM && DCZOOM(this.src)">':''):'-')+'</td>';
+      }
+      return '<tr>'+cells+'</tr>';
+    }).join('');
+  }
+  function dcFile(r,n,i,c){
+    function cl(v){ return String(v==null?'':v).replace(/[^A-Za-z0-9+_-]+/g,'_'); }
+    return cl(r.site)+'/'+cl(r.id)+'_SMPS'+n+'_CH'+(i+1)+'_'+cl(c.op)+'.jpg';
+  }
+  function dcDown(blob,name){
+    var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function dcStamp(){ return new Date().toISOString().slice(0,10); }
+  function dcExcel(){
+    var list=dcList(); if(!list.length){ alert('Export ke liye koi entry nahi hai'); return; }
+    if(!window.XLSX){ alert('Excel library load nahi hui - internet check karo'); return; }
+    var head=['Site ID','Site Name','Tech','Date/Time','Total Operator','Total SMPS','SMPS No','SMPS Operator','Double Channel'];
+    for(var i=1;i<=4;i++) head.push('CH'+i+' OPCO','CH'+i+' Amp','CH'+i+' Photo');
+    var rows=[head];
+    list.forEach(function(r){
+      var p=dcParts(r);
+      p.forEach(function(x){
+        var row=[r.site,r.name,r.tech||'',new Date(r.at).toLocaleString('en-IN'),r.total,p.length,x.n,x.total,x.dbl?'Yes':'No'];
+        for(var i=0;i<4;i++){
+          var c=x.ch[i]||{};
+          row.push(c.op||'', c.op?(isNaN(Number(c.amp))?c.amp:Number(c.amp)):'', c.ph?dcFile(r,x.n,i,c):'');
+        }
+        rows.push(row);
+      });
+    });
+    var ws=XLSX.utils.aoa_to_sheet(rows), wb=XLSX.utils.book_new();
+    ws['!cols']=head.map(function(h){ return {wch:/Photo/.test(h)?34:16}; });
+    XLSX.utils.book_append_sheet(wb,ws,'DC Load'); XLSX.writeFile(wb,'DC-Load-'+dcStamp()+'.xlsx');
+  }
+  function dcZip(){
+    if(!window.JSZip){ alert('ZIP library load nahi hui - internet check karo'); return; }
+    var zip=new JSZip(), n=0;
+    dcList().forEach(function(r){
+      dcParts(r).forEach(function(x){
+        x.ch.forEach(function(c,i){
+          if(c && c.ph && c.ph.indexOf('data:')===0){ zip.file(dcFile(r,x.n,i,c), c.ph.split(',')[1], {base64:true}); n++; }
+        });
+      });
+    });
+    if(!n){ alert('Koi photo nahi hai'); return; }
+    zip.generateAsync({type:'blob'}).then(function(b){ dcDown(b,'DC-Load-Photos-'+dcStamp()+'.zip'); }).catch(function(){ alert('ZIP nahi ban paya'); });
+  }
+  function dcBackup(){
+    var list=dcList(); if(!list.length){ alert('Backup ke liye koi entry nahi hai'); return; }
+    dcDown(new Blob([JSON.stringify({at:Date.now(), dcLoad:list})],{type:'application/json'}),'DC-Load-Backup-'+dcStamp()+'.json');
+  }
+  function dcList(){
     var list=(db.dcLoad||[]).slice();
     if(session && session.role==='tech' && session.tech){
       var myName=((db.techUsers[session.tech]||{}).name||'');
@@ -1843,15 +1910,24 @@ try{ render(); }catch(e){
       var q=dcQ.trim().toLowerCase();
       list=list.filter(function(r){ return (String(r.site)+' '+String(r.name)+' '+String(r.tech)).toLowerCase().indexOf(q)>-1; });
     }
+    return list;
+  }
+  function dcListHtml(){
+    var list=dcList();
     if(!list.length) return '<div class="msg i">Abhi koi DC Load entry nahi hai.</div>';
-    return '<div class="tw" style="overflow:auto"><table class="dc-tbl"><thead class="nofilter"><tr><th class="dc-f1">Site ID</th><th class="dc-f2">Site Name</th><th>Total Op.</th><th>Tech</th><th>Date/Time</th><th>Channel 1<br><small>OPCO / Amp</small></th><th>Channel 2<br><small>OPCO / Amp</small></th><th>Channel 3<br><small>OPCO / Amp</small></th><th>Channel 4<br><small>OPCO / Amp</small></th></tr></thead><tbody>'+list.map(dcRowHtml).join('')+'</tbody></table></div>';
+    return '<div class="tw" style="overflow:auto"><table class="dc-tbl"><thead class="nofilter"><tr><th class="dc-f1">Site ID</th><th class="dc-f2">Site Name</th><th>Total Op.</th><th>Tech</th><th>Date/Time</th><th>SMPS</th><th>Channel 1<br><small>OPCO / Amp</small></th><th>Channel 2<br><small>OPCO / Amp</small></th><th>Channel 3<br><small>OPCO / Amp</small></th><th>Channel 4<br><small>OPCO / Amp</small></th></tr></thead><tbody>'+list.map(dcRowHtml).join('')+'</tbody></table></div>';
   }
   function dcFormHtml(){
     var opts=dcSites().map(function(s){ return '<option value="'+esc(s.indus)+'"'+(String(s.indus)===String(dcSite)?' selected':'')+'>'+esc(s.indus)+' - '+esc(s.site)+'</option>'; }).join('');
     var chHtml='';
-    for(var i=0;i<4;i++){
+    var two=dcSmps==='2';
+    function totSel(label,val,fn){ return '<label>'+label+' *</label><select onchange="window.'+fn+'(this.value)"><option value="">-- Total Operator --</option>'+['1','2','3','4'].map(function(n){ return '<option value="'+n+'"'+(val===n?' selected':'')+'>'+n+'</option>'; }).join('')+'</select>'
+      +'<label style="display:flex;align-items:center;gap:8px;margin-top:6px"><input type="checkbox" style="width:auto;margin:0"'+(dcDbl[fn==='DCSETTOTAL2'?1:0]?' checked':'')+' onchange="window.DCSETDBL('+(fn==='DCSETTOTAL2'?1:0)+',this.checked)">Same OPCO double channel</label>'; }
+    for(var i=0;i<(two?8:4);i++){
       var c=dcCh[i];
-      chHtml+='<div class="card" style="max-width:none;margin:0"><h2 style="font-size:15px">Channel '+(i+1)+'</h2>'
+      if(two && i===0) chHtml+='<h2 style="grid-column:1/-1;font-size:16px;margin:4px 0">SMPS 1</h2>';
+      if(i===4) chHtml+='<h2 style="grid-column:1/-1;font-size:16px;margin:12px 0 4px">SMPS 2</h2><div class="card" style="max-width:none;margin:0">'+totSel('SMPS 2 Total Operator',dcTotal2,'DCSETTOTAL2')+'</div>';
+      chHtml+='<div class="card" style="max-width:none;margin:0"><h2 style="font-size:15px">'+(two?'SMPS '+(i<4?1:2)+' - ':'')+'Channel '+(i%4+1)+'</h2>'
         +'<label>OPCO * (select karne par Amp + Photo mandatory)</label><select onchange="window.DCSETC('+i+',\'op\',this.value)">'
         +'<option value="">-- Select OPCO --</option>'+OPCOS.map(function(o){ return '<option'+(c.op===o?' selected':'')+'>'+o+'</option>'; }).join('')+'</select>'
         +'<label>Amp *</label><input type="number" inputmode="decimal" placeholder="Amp likho" value="'+esc(c.amp)+'" onchange="window.DCSETC('+i+',\'amp\',this.value)">'
@@ -1861,13 +1937,15 @@ try{ render(); }catch(e){
         +'</div>';
     }
     var canEdit = !!(session && (session.role==='tech' || session.role==='admin' || session.role==='filler'));
-    return '<div class="msg i">Site ID select karo — Site Name apne aap aa jayega. Pehle <b>Total Operator</b> bharo, phir utne hi channel bharo. Jitne Total Operator honge, utne hi channel me OPCO + Amp + Photo hona chahiye. <b>Channel 2 bhi akele bhar sakte ho</b> — bas count Total ke barabar hona chahiye.</div>'
+    return '<div class="msg i">Site ID select karo — Site Name apne aap aa jayega. Pehle <b>Total Operator</b> bharo, phir utne hi channel bharo. Jitne Total Operator honge, utne hi channel me OPCO + Amp + Photo hona chahiye. Kisi OPCO ke 2 channel hain to <b>Same OPCO double channel</b> tick karo. <b>Channel 2 bhi akele bhar sakte ho</b> — bas count Total ke barabar hona chahiye.</div>'
       +dcMsg
       +(canEdit?('<div class="grid3"><div class="card" style="max-width:none;margin:0"><label>Site ID *</label><select onchange="window.DCSETSITE(this.value)"><option value="">-- Site ID select karo --</option>'+opts+'</select>'
       +'<label>Site Name (auto)</label><input readonly placeholder="Auto-filled" value="'+esc(dcSiteName())+'">'
-      +'<label>Total Operator *</label><select onchange="window.DCSETTOTAL(this.value)"><option value="">-- Total Operator --</option><option value="1"'+(dcTotal==='1'?' selected':'')+'>1</option><option value="2"'+(dcTotal==='2'?' selected':'')+'>2</option><option value="3"'+(dcTotal==='3'?' selected':'')+'>3</option><option value="4"'+(dcTotal==='4'?' selected':'')+'>4</option></select></div>'+chHtml+'</div>'
+      +'<label>SMPS *</label><select onchange="window.DCSETSMPS(this.value)"><option value="">-- SMPS 1 ya 2 --</option><option value="1"'+(dcSmps==='1'?' selected':'')+'>1</option><option value="2"'+(two?' selected':'')+'>2</option></select>'
+      +totSel(two?'SMPS 1 Total Operator':'Total Operator',dcTotal,'DCSETTOTAL')+'</div>'+chHtml+'</div>'
       +'<div class="sticky-submit"><button class="g" onclick="window.DCSUB()">Submit DC Load</button> <button type="button" onclick="window.DCRESET()">Reset form</button></div>'):'<div class="msg i">Ye view sirf dekhne ke liye hai.</div>')
       +'<h2 style="font-size:15px;margin:16px 0 8px">DC Load Entries ('+(db.dcLoad||[]).length+')</h2>'
+      +'<div class="row" style="margin-bottom:10px"><button class="g" onclick="window.DCXLS()">⬇ Excel Export</button> <button class="g" onclick="window.DCZIP()">⬇ Photos ZIP</button> <button onclick="window.DCBKP()">⬇ Backup</button></div>'
       +'<div class="row" style="margin-bottom:10px"><input class="grow" placeholder="Search: Site ID / Site Name / Tech" value="'+esc(dcQ)+'" oninput="window.DCQ(this.value)"></div>'
       +dcListHtml();
   }
@@ -1878,6 +1956,10 @@ try{ render(); }catch(e){
   }
   window.DCSETSITE=function(v){ dcSite=v; dcPaint(); };
   window.DCSETTOTAL=function(v){ dcTotal=v; dcPaint(); };
+  window.DCSETSMPS=function(v){ dcSmps=v; dcPaint(); };
+  window.DCSETTOTAL2=function(v){ dcTotal2=v; dcPaint(); };
+  window.DCXLS=dcExcel; window.DCZIP=dcZip; window.DCBKP=dcBackup;
+  window.DCSETDBL=function(n,v){ dcDbl[n]=v; dcPaint(); };
   window.DCSETC=function(i,f,v){ dcCh[i][f]=v; if(f==='op'&&!v){ dcCh[i].amp=''; dcCh[i].ph=''; } dcPaint(); };
   window.DCPIC=function(i,el){ dcPic(i,el); };
   window.DCSUB=function(){ dcSubmit(); };
