@@ -1780,9 +1780,8 @@ try{ render(); }catch(e){
 /* ===== DC LOAD COLLECT (Cost Opt. hataya gaya, baaki file same) ===== */
 (function(){
   var dcMode=false, dcSite='', dcTotal='', dcSmps='', dcTotal2='', dcDbl=[false,false], dcCh=dcBlank(), dcQ='', dcMsg='';
-  var DC_PHOTO=false; /* photo option wapas chahiye to true karein */
   var OPCOS=['Airtel','Jio','VIL','BSNL','MUX','Other','Airtel+VIL'];
-  function dcBlank(){ var a=[]; for(var i=0;i<8;i++) a.push({op:'',amp:'',ph:''}); return a; } /* 0-3 = SMPS 1, 4-7 = SMPS 2 */
+  function dcBlank(){ var a=[]; for(var i=0;i<8;i++) a.push({op:'',amp:''}); return a; } /* 0-3 = SMPS 1, 4-7 = SMPS 2 */
   function dcSites(){
     var arr=(db.sites||[]).slice();
     if(session && session.role==='tech' && session.tech){ arr=arr.filter(function(s){ return nkey(s.tech)===session.tech; }); }
@@ -1795,17 +1794,6 @@ try{ render(); }catch(e){
     try{ store.set(KEY, JSON.stringify(db)); }catch(e){}
     try{ remotePut('dcLoad', db.dcLoad); }catch(e){}
     try{ touchMeta(); }catch(e){}
-  }
-  function dcPic(idx, el){
-    var f=el.files && el.files[0]; if(!f) return;
-    var img=new Image();
-    img.onload=function(){
-      var z=Math.min(1, 1280/Math.max(img.width,img.height));
-      var c=document.createElement('canvas'); c.width=Math.max(1,img.width*z); c.height=Math.max(1,img.height*z);
-      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-      dcCh[idx].ph=c.toDataURL('image/jpeg',0.7); URL.revokeObjectURL(img.src); dcPaint();
-    };
-    img.src=URL.createObjectURL(f);
   }
   function dcReset(){ dcSite=''; dcTotal=''; dcSmps=''; dcTotal2=''; dcDbl=[false,false]; dcCh=dcBlank(); dcMsg=''; }
   function dcSubmit(){
@@ -1826,9 +1814,8 @@ try{ render(); }catch(e){
       list.forEach(function(c,i){
         if(c.op){
           if(!String(c.amp||'').trim()) errs.push(pre+'Channel '+(i+1)+' ('+c.op+') me Amp bharna jaruri hai');
-          if(DC_PHOTO && !c.ph) errs.push(pre+'Channel '+(i+1)+' ('+c.op+') me photo jaruri hai');
         }
-        if(!c.op && (String(c.amp||'').trim() || c.ph)) errs.push(pre+'Channel '+(i+1)+': '+(DC_PHOTO?'Amp/Photo':'Amp')+' bhara hai to pehle OPCO select karo');
+        if(!c.op && String(c.amp||'').trim()) errs.push(pre+'Channel '+(i+1)+': Amp bhara hai to pehle OPCO select karo');
       });
     });
     if(errs.length){ dcMsg='<div class="msg e">'+errs.join('<br>')+'</div>'; dcPaint(); return; }
@@ -1848,26 +1835,18 @@ try{ render(); }catch(e){
       var cells=k?'':'<td class="dc-f1"'+span+'>'+esc(r.site)+'</td><td class="dc-f2"'+span+'>'+esc(r.name)+'</td><td'+span+'>'+esc(r.total)+'</td><td'+span+'>'+esc(r.tech||'')+'</td><td'+span+' style="white-space:nowrap">'+fmtDate(r.at)+'</td>';
       cells+='<td>SMPS '+x.n+'</td>';
       for(var i=0;i<4;i++){
-        var c=x.ch[i]||{op:'',amp:'',ph:''};
-        cells+='<td>'+(c.op?esc(c.op)+' / '+esc(c.amp)+' A'+(c.ph?'<br><img src="'+c.ph+'" style="width:70px;cursor:zoom-in" onclick="window.DCZOOM && DCZOOM(this.src)">':''):'-')+'</td>';
+        var c=x.ch[i]||{op:'',amp:''};
+        cells+='<td>'+(c.op?esc(c.op)+' / '+esc(c.amp)+' A':'-')+'</td>';
       }
       return '<tr>'+cells+'</tr>';
     }).join('');
-  }
-  function dcFile(r,n,i,c){
-    function cl(v){ return String(v==null?'':v).replace(/[^A-Za-z0-9+_-]+/g,'_'); }
-    return cl(r.site)+'/'+cl(r.id)+'_SMPS'+n+'_CH'+(i+1)+'_'+cl(c.op)+'.jpg';
-  }
-  function dcDown(blob,name){
-    var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
-    document.body.appendChild(a); a.click(); a.remove();
   }
   function dcStamp(){ return new Date().toISOString().slice(0,10); }
   function dcExcel(){
     var list=dcList(); if(!list.length){ alert('Export ke liye koi entry nahi hai'); return; }
     if(!window.XLSX){ alert('Excel library load nahi hui - internet check karo'); return; }
     var head=['Site ID','Site Name','Tech','Date/Time','Total Operator','Total SMPS','SMPS No','SMPS Operator','Double Channel'];
-    for(var i=1;i<=4;i++) head.push('CH'+i+' OPCO','CH'+i+' Amp','CH'+i+' Photo');
+    for(var i=1;i<=4;i++) head.push('CH'+i+' OPCO','CH'+i+' Amp');
     var rows=[head];
     list.forEach(function(r){
       var p=dcParts(r);
@@ -1875,31 +1854,14 @@ try{ render(); }catch(e){
         var row=[r.site,r.name,r.tech||'',new Date(r.at).toLocaleString('en-IN'),r.total,p.length,x.n,x.total,x.dbl?'Yes':'No'];
         for(var i=0;i<4;i++){
           var c=x.ch[i]||{};
-          row.push(c.op||'', c.op?(isNaN(Number(c.amp))?c.amp:Number(c.amp)):'', c.ph?dcFile(r,x.n,i,c):'');
+          row.push(c.op||'', c.op?(isNaN(Number(c.amp))?c.amp:Number(c.amp)):'');
         }
         rows.push(row);
       });
     });
     var ws=XLSX.utils.aoa_to_sheet(rows), wb=XLSX.utils.book_new();
-    ws['!cols']=head.map(function(h){ return {wch:/Photo/.test(h)?34:16}; });
+    ws['!cols']=head.map(function(h){ return {wch:16}; });
     XLSX.utils.book_append_sheet(wb,ws,'DC Load'); XLSX.writeFile(wb,'DC-Load-'+dcStamp()+'.xlsx');
-  }
-  function dcZip(){
-    if(!window.JSZip){ alert('ZIP library load nahi hui - internet check karo'); return; }
-    var zip=new JSZip(), n=0;
-    dcList().forEach(function(r){
-      dcParts(r).forEach(function(x){
-        x.ch.forEach(function(c,i){
-          if(c && c.ph && c.ph.indexOf('data:')===0){ zip.file(dcFile(r,x.n,i,c), c.ph.split(',')[1], {base64:true}); n++; }
-        });
-      });
-    });
-    if(!n){ alert('Koi photo nahi hai'); return; }
-    zip.generateAsync({type:'blob'}).then(function(b){ dcDown(b,'DC-Load-Photos-'+dcStamp()+'.zip'); }).catch(function(){ alert('ZIP nahi ban paya'); });
-  }
-  function dcBackup(){
-    var list=dcList(); if(!list.length){ alert('Backup ke liye koi entry nahi hai'); return; }
-    dcDown(new Blob([JSON.stringify({at:Date.now(), dcLoad:list})],{type:'application/json'}),'DC-Load-Backup-'+dcStamp()+'.json');
   }
   function dcList(){
     var list=(db.dcLoad||[]).slice();
@@ -1929,16 +1891,13 @@ try{ render(); }catch(e){
       if(two && i===0) chHtml+='<h2 style="grid-column:1/-1;font-size:16px;margin:4px 0">SMPS 1</h2>';
       if(i===4) chHtml+='<h2 style="grid-column:1/-1;font-size:16px;margin:12px 0 4px">SMPS 2</h2><div class="card" style="max-width:none;margin:0">'+totSel('SMPS 2 Total Operator',dcTotal2,'DCSETTOTAL2')+'</div>';
       chHtml+='<div class="card" style="max-width:none;margin:0"><h2 style="font-size:15px">'+(two?'SMPS '+(i<4?1:2)+' - ':'')+'Channel '+(i%4+1)+'</h2>'
-        +'<label>OPCO * (select karne par '+(DC_PHOTO?'Amp + Photo':'Amp')+' mandatory)</label><select onchange="window.DCSETC('+i+',\'op\',this.value)">'
+        +'<label>OPCO * (select karne par Amp mandatory)</label><select onchange="window.DCSETC('+i+',\'op\',this.value)">'
         +'<option value="">-- Select OPCO --</option>'+OPCOS.map(function(o){ return '<option'+(c.op===o?' selected':'')+'>'+o+'</option>'; }).join('')+'</select>'
         +'<label>Amp *</label><input type="number" inputmode="decimal" placeholder="Amp likho" value="'+esc(c.amp)+'" onchange="window.DCSETC('+i+',\'amp\',this.value)">'
-        +(!DC_PHOTO?'':'<label>Photo *</label><div class="row"><label style="display:inline-block;border:1px solid #888;border-radius:8px;padding:9px 14px;cursor:pointer">📷 Camera<input type="file" accept="image/*" capture="environment" style="display:none" onchange="window.DCPIC('+i+',this)"></label>'
-        +'<label style="display:inline-block;border:1px solid #888;border-radius:8px;padding:9px 14px;cursor:pointer">🖼 Gallery / Upload<input type="file" accept="image/*" style="display:none" onchange="window.DCPIC('+i+',this)"></label></div>'
-        +(c.ph?'<img src="'+c.ph+'" style="width:130px;margin-top:6px;cursor:zoom-in" onclick="window.DCZOOM && DCZOOM(this.src)">':'')
-        )+'</div>';
+        +'</div>';
     }
     var canEdit = !!(session && (session.role==='tech' || session.role==='admin' || session.role==='filler'));
-    return '<div class="msg i">Site ID select karo — Site Name apne aap aa jayega. Pehle <b>Total Operator</b> bharo, phir utne hi channel bharo. Jitne Total Operator honge, utne hi channel me OPCO + '+(DC_PHOTO?'Amp + Photo':'Amp')+' hona chahiye. Kisi OPCO ke 2 channel hain to <b>Same OPCO double channel</b> tick karo. <b>Channel 2 bhi akele bhar sakte ho</b> — bas count Total ke barabar hona chahiye.</div>'
+    return '<div class="msg i">Site ID select karo — Site Name apne aap aa jayega. Pehle <b>Total Operator</b> bharo, phir utne hi channel bharo. Jitne Total Operator honge, utne hi channel me OPCO + Amp hona chahiye. Kisi OPCO ke 2 channel hain to <b>Same OPCO double channel</b> tick karo. <b>Channel 2 bhi akele bhar sakte ho</b> — bas count Total ke barabar hona chahiye.</div>'
       +dcMsg
       +(canEdit?('<div class="grid3"><div class="card" style="max-width:none;margin:0"><label>Site ID *</label><select onchange="window.DCSETSITE(this.value)"><option value="">-- Site ID select karo --</option>'+opts+'</select>'
       +'<label>Site Name (auto)</label><input readonly placeholder="Auto-filled" value="'+esc(dcSiteName())+'">'
@@ -1946,7 +1905,7 @@ try{ render(); }catch(e){
       +totSel(two?'SMPS 1 Total Operator':'Total Operator',dcTotal,'DCSETTOTAL')+'</div>'+chHtml+'</div>'
       +'<div class="sticky-submit"><button class="g" onclick="window.DCSUB()">Submit DC Load</button> <button type="button" onclick="window.DCRESET()">Reset form</button></div>'):'<div class="msg i">Ye view sirf dekhne ke liye hai.</div>')
       +'<h2 style="font-size:15px;margin:16px 0 8px">DC Load Entries ('+(db.dcLoad||[]).length+')</h2>'
-      +'<div class="row" style="margin-bottom:10px"><button class="g" onclick="window.DCXLS()">⬇ Excel Export</button> '+((db.dcLoad||[]).some(function(r){ return (r.ch||[]).concat(r.ch2||[]).some(function(c){ return c&&c.ph; }); })?'<button class="g" onclick="window.DCZIP()">⬇ Photos ZIP</button> ':'')+'<button onclick="window.DCBKP()">⬇ Backup</button></div>'
+      +'<div class="row" style="margin-bottom:10px"><button class="g" onclick="window.DCXLS()">⬇ Excel Export</button></div>'
       +'<div class="row" style="margin-bottom:10px"><input class="grow" placeholder="Search: Site ID / Site Name / Tech" value="'+esc(dcQ)+'" oninput="window.DCQ(this.value)"></div>'
       +dcListHtml();
   }
@@ -1959,16 +1918,14 @@ try{ render(); }catch(e){
   window.DCSETTOTAL=function(v){ dcTotal=v; dcPaint(); };
   window.DCSETSMPS=function(v){ dcSmps=v; dcPaint(); };
   window.DCSETTOTAL2=function(v){ dcTotal2=v; dcPaint(); };
-  window.DCXLS=dcExcel; window.DCZIP=dcZip; window.DCBKP=dcBackup;
+  window.DCXLS=dcExcel;
   window.DCSETDBL=function(n,v){ dcDbl[n]=v; dcPaint(); };
-  window.DCSETC=function(i,f,v){ dcCh[i][f]=v; if(f==='op'&&!v){ dcCh[i].amp=''; dcCh[i].ph=''; } dcPaint(); };
-  window.DCPIC=function(i,el){ dcPic(i,el); };
+  window.DCSETC=function(i,f,v){ dcCh[i][f]=v; if(f==='op'&&!v){ dcCh[i].amp=''; } dcPaint(); };
   window.DCSUB=function(){ dcSubmit(); };
   window.DCRESET=function(){ dcReset(); dcPaint(); };
   window.DCQ=function(v){ dcQ=v; dcPaint(); };
   window.DCBACK=function(){ dcMode=false; render(); };
   window.DCOPEN=function(){ dcMode=true; dcPaint(); };
-  window.DCZOOM=function(src){ var d=document.createElement('div'); d.style.cssText='position:fixed;inset:0;background:#000d;z-index:99999;display:flex;align-items:center;justify-content:center'; var im=new Image(); im.src=src; im.style.cssText='max-width:96%;max-height:96%'; d.appendChild(im); d.onclick=function(){ d.remove(); }; document.body.appendChild(d); };
   /* Floating DC Load button - baaki UI me koi change nahi */
   var _origRender=window.render;
   window.render=function(e){
