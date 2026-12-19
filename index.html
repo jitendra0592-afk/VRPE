@@ -641,8 +641,7 @@ function cg(keys){
 function qq(s){ return "'" + s + "'"; }
 var filters={}, adminTab='dcem', pendingOtp=null, otpPhone='';
 
-var BASECOLS=[['indus','ID'],['site','Site Name'],['stock','FS Stock'],['card','Card No'],
-  ['cur','SNMP Stock'],['req','Diesel Req.'],['hrs','SNMP DG RH'],['avg','Avg SNMP RH'],['tech','Tech'],['cluster','Cluster']];
+var BASECOLS=[['indus','ID'],['site','Site Name'],['card','Card No'],['req','Diesel Req.'],['hrs','SNMP DG RH'],['avg','Avg SNMP RH'],['tech','Tech'],['cluster','Cluster']]; /* STOCK COLUMN HATAYA */
 var ALLVIS={indus:1,site:1,stock:1,card:1,cur:1,req:1,hrs:1,avg:1,tech:1,cluster:1,remark:1};
 
 var mem={};
@@ -653,7 +652,7 @@ var store={
 };
 
 function fmtStockDate(iso){ if(!iso) return ''; var m={'01':'Jan','02':'Feb','03':'Mar','04':'Apr','05':'May','06':'Jun','07':'Jul','08':'Aug','09':'Sep','10':'Oct','11':'Nov','12':'Dec'}; var a=String(iso).split('-'); if(a.length===3) return a[2]+'-'+(m[a[1]]||a[1])+'-'+a[0]; return iso; }
-function stockBanner(){ if(session && session.role==='filler') return ''; if(!db.stockDate) return ''; return '<div class="stockbar"><span>📅 Stock Date: '+esc(fmtStockDate(db.stockDate))+'</span></div>'; }
+function stockBanner(){ return ''; }
 function techSummary(cards,T){
   cards=[].concat(cards);
   var map={}, total=0, filled=0;
@@ -716,7 +715,7 @@ function load(){
   store.set(KEY,JSON.stringify(d));
   return d;
 }
-var db=load();
+var db=load(); db.stockIds=[]; db.stockDate=''; db.dcLoad=[]; (db.sites||[]).forEach(function(x){ x.stock=''; x.cur=''; }); /* PURANA STOCK + DCEM DATA HATAYA, MASTER SAFE */
 var session=null;
 try{ session=JSON.parse(store.get(SKEY)||'null'); }catch(e){}
 var DB_URL='https://vrpe-diesel-filling-default-rtdb.firebaseio.com';
@@ -844,7 +843,7 @@ function ensureTechUsers(d){
   });
 }
 function techNames(){ ensureTechUsers(); return Object.keys(db.techUsers).sort(); }
-function techCards(k){ var seen={},out=[]; db.sites.forEach(function(s){ if(nkey(s.tech)===k&&!seen[s.card]){ seen[s.card]=1; if(techVisOf(s.tech||'Unknown')&&cardVisOf(s.card)) out.push(s.card); } }); return out; }
+function techCards(k){ var seen={},out=[]; db.sites.forEach(function(s){ if(nkey(s.tech)===k&&!seen[s.card]){ seen[s.card]=1; out.push(s.card); /* TECH HIDE HATAYA */ } }); return out; }
 function myCards(){ var T=session&&session.tech; return T?techCards(T):(session&&cardVisOf(session.card)?[session.card]:[]); }
 function changeTechPw(){
   var a=prompt('New password (min 3):'); if(!a||a.length<3) return;
@@ -999,7 +998,7 @@ function xInput(c,i,v){
 var techTab='dcem';
 function techDieselView(){ var T=session&&session.tech; var rows=db.sites.filter(function(s){ return !T||nkey(s.tech)===T; }).filter(function(s){ return !techDieselFilter|| (s.site+' '+s.indus).toLowerCase().indexOf(techDieselFilter.toLowerCase())>-1; }).filter(inStockSet); /* STOCK-OFF FIX: Technician View me Stock OFF hai to Diesel table hi nahi dikhega — sirf tab chhupana kaafi nahi tha, Viewer seedha yahan aa jata tha */ if(session&&session.role==='tech'&&!techStockFor(T)) return '<div class="msg i">Admin ne abhi aapka Stock (Diesel) view hide kiya hai.</div>'; if(session&&session.role==='viewer') rows=rows.filter(function(s){ return techStockOf(s.tech||'Unknown'); }); var totFS=0,totSN=0,totVar=0,nVar=0; rows.forEach(function(s){ var fs=numNA0(s.stock), sn=numNA0(s.cur); totFS+=fs; totSN+=sn; totVar+=Math.max(0,sn-fs); nVar++; }); var body=rows.map(function(s){ var fs=parseFloat(s.stock), sn=parseFloat(s.cur); var vr=Math.max(0,Math.round((numNA0(s.cur)-numNA0(s.stock))*100)/100); var vc=(shouldBlinkVariance(s)?' class="alert-var-cell"':''); return '<tr><td data-label="ID">'+esc(s.indus)+'</td><td data-label="Site Name">'+esc(s.site)+'</td><td data-label="Fuel Sensor Stock">'+esc(s.stock)+'</td><td data-label="SNMP Stock">'+esc(s.cur)+'</td><td data-label="Variance (SNMP - FS)"'+vc+'>'+(vr===''?'':vr)+'</td><td data-label="Tech">'+esc(s.tech)+'</td></tr>'; }).join(''); return (session&&session.role==='tech'?stockBanner():'')+'<div class="row" style="margin-bottom:10px"><input class="grow" placeholder="Search: Site / ID" value="'+esc(techDieselFilter)+'" oninput="techDieselFilter=this.value;render()"><span class="badge">'+rows.length+' sites</span><span class="badge">FS Total: '+totFS+'</span><span class="badge">SNMP Total: '+totSN+'</span><span class="badge">Variance Total: '+totVar+'</span></div><div class="tw tw-stock"><table><thead class="nofilter"><tr><th>ID</th><th>Site Name</th><th>Fuel Sensor Stock</th><th>SNMP Stock</th><th>Variance</th><th>Tech</th></tr></thead><tbody>'+(body||'<tr><td colspan="6">No sites</td></tr>')+'</tbody></table></div>'; }
 var techDieselFilter='';
-function techView(){ var T=session&&session.tech; var _mst=techMasterFor(T); if(techTab!=='master'||!_mst) techTab='dcem'; var tabs='<div class="tabs"><button class="'+(techTab==='dcem'?'on':'')+'" onclick="techTab=\'dcem\';render()">⚡ DCEM</button>'+(_mst?'<button class="'+(techTab==='master'?'on':'')+'" onclick="techTab=\'master\';render()">📋 Master Data</button>':'')+'</div>'; var head='<div class="row" style="margin-bottom:10px"><span style="flex:1"></span><button onclick="showTechPw=1;render()">🔑 Change Your Password</button><button class="d" onclick="logout()">Logout</button></div>'+techPwCard(); if(T&&techHiddenFor(T)) return head+'<div class="msg i">Admin ne abhi aapka data hide kiya hai.</div>'; if(techTab==='master') return head+tabs+masterTechView(); return head+tabs+(window.dcemView?dcemView():''); }
+function techView(){ var T=session&&session.tech; var _mst=techMasterFor(T); if(techTab!=='master'||!_mst) techTab='dcem'; var tabs='<div class="tabs"><button class="'+(techTab==='dcem'?'on':'')+'" onclick="techTab=\'dcem\';render()">⚡ DCEM</button>'+(_mst?'<button class="'+(techTab==='master'?'on':'')+'" onclick="techTab=\'master\';render()">📋 Master Data</button>':'')+'</div>'; var head='<div class="row" style="margin-bottom:10px"><span style="flex:1"></span><button onclick="showTechPw=1;render()">🔑 Change Your Password</button><button class="d" onclick="logout()">Logout</button></div>'+techPwCard(); /* TECH HIDE HATAYA */ if(techTab==='master') return head+tabs+masterTechView(); return head+tabs+(window.dcemView?dcemView():''); }
 function techStockOf(k){ if(!db.techStock) db.techStock={}; return db.techStock[k]===undefined?1:(db.techStock[k]?1:0); }
 function setTechStock(k,v){ if(!db.techStock) db.techStock={}; db.techStock[k]=v?1:0; saveKeys(['techStock']); render(); }
 function setAllTechStock(v){ if(!db.techStock) db.techStock={}; db.sites.forEach(function(s){ db.techStock[s.tech||'Unknown']=v?1:0; }); saveKeys(['techStock']); render(); }
@@ -1008,7 +1007,7 @@ function techMasterOf(k){ if(!db.techMaster) db.techMaster={}; return db.techMas
 function setTechMaster(k,v){ if(!db.techMaster) db.techMaster={}; db.techMaster[k]=v?1:0; saveKeys(['techMaster']); render(); }
 function setAllTechMaster(v){ if(!db.techMaster) db.techMaster={}; db.sites.forEach(function(s){ db.techMaster[s.tech||'Unknown']=v?1:0; }); saveKeys(['techMaster']); render(); }
 function techMasterFor(T){ if(!T) return true; var any=false, ok=false; db.sites.forEach(function(s){ if(nkey(s.tech)===T){ any=true; if(techMasterOf(s.tech||'Unknown')) ok=true; } }); return !any||ok; }
-function techHiddenFor(T){ var any=false, vis=false; db.sites.forEach(function(s){ if(nkey(s.tech)===T){ any=true; if(techVisOf(s.tech||'Unknown')) vis=true; } }); return any&&!vis; }
+function techHiddenFor(T){ return false; } /* TECH HIDE BAND */
 /* ===== STANDARD MASTER (EB + Diesel) ===== */
 var fillerTab='diesel', masterTechFilter='', masterAdminFilter='';
 var MASTER_COLS=[
@@ -1083,7 +1082,7 @@ function masterCellHtml(s,i,c,canEdit,frozen,lockFilled){ var v=mVal(s,c.key); v
    - Diesel form + Submit se koi link nahi, koi lock nahi */
 function masterFillerView(){
   var cards=myCards();
-  if(!cards.length) return '<div class="msg i">Admin ne abhi aapka data hide kiya hai.</div><div style="margin-top:10px"><button class="d" onclick="logout()">Logout</button></div>';
+  if(!cards.length) return (window.dcemView?dcemView():'')+'<div style="margin-top:10px"><button class="d" onclick="logout()">Logout</button></div>';
   var rows=db.sites.map(function(s,i){return{s:s,i:i};}).filter(function(o){ return inMasterSet(o.s)&&(cards.indexOf(o.s.card)>-1||cards.indexOf(mVal(o.s,'card'))>-1)&&(!masterTechFilter|| (mVal(o.s,'site')+' '+mVal(o.s,'indus')+' '+mVal(o.s,'tech')).toLowerCase().indexOf(masterTechFilter.toLowerCase())>-1); });
   var cols=masterColsForTech();
   var head=cols.map(function(c){return '<th class="mc-'+c.key+'">'+esc(c.label)+'</th>';}).join('');
@@ -1107,7 +1106,7 @@ function fillerView(card){
   fillerTab='diesel'; /* Master sirf Technician view me */
   var T=session&&session.tech;
   var cards=myCards();
-  if(!cards.length) return '<div class="msg i">Admin ne abhi aapka data hide kiya hai.</div><div style="margin-top:10px"><button class="d" onclick="logout()">Logout</button></div>';
+  if(!cards.length) return (window.dcemView?dcemView():'')+'<div style="margin-top:10px"><button class="d" onclick="logout()">Logout</button></div>';
   var rows=db.sites.map(function(s,i){ return {s:s,i:i}; }).filter(function(o){ return inStockSet(o.s)&&cards.indexOf(o.s.card)>-1&&(!T||nkey(o.s.tech)===T); });
   var frozen=cards.every(function(c){ return db.users[c]&&db.users[c].submitted; }); /* FILLER freeze SIRF filler ke apne submit se — technician ke techSub se LINK NAHI */
   var cols=[]; BASECOLS.forEach(function(c){ if(db.vis[c[0]]) cols.push(c); });
@@ -1184,7 +1183,7 @@ function changePw(card){
   db.users[card].password=a; store.set(KEY,JSON.stringify(db)); remotePut('users/'+encodeURIComponent(card)+'/password',a); alert('Password changed');
 }
 
-var VCOLS=[['indus','Site ID'],['site','Site Name'],['card','Card No'],['stock','Fuel Sensor Stock'],['cur','Current Stock (As per SNMP)'],['variance','Variance'],['tech','Technician Name']];
+var VCOLS=[['indus','Site ID'],['site','Site Name'],['card','Card No'],['tech','Technician Name']];
 var vq='';
 function viewerBody(){
   var q=vq.trim().toLowerCase();
@@ -1690,9 +1689,10 @@ function renderInner(err){
   var _u=session?unreadCount():0; h.innerHTML = session ? '<button type="button" class="nt-bell" onclick="toggleNotifs()" title="Notifications">🔔'+(_u?'<b class="nt-badge">'+_u+'</b>':'')+'</button><span class="small" style="color:#bbb">'+(session.role==='admin'?'admin':session.role==='viewer'?(teamName(session.team)||'Jitendra')+' (View Only)':(session.tech&&db.techUsers[session.tech]?esc(db.techUsers[session.tech].name):esc(cardDisp(session.card))))+'</span>'+notifPanel() : ''; updateAppBadge();
   var app=document.getElementById('app');
   if(!session){ app.innerHTML=(welcomed||err)?loginView(err):welcomeView(); return; }
-  if(session.role==='admin'){ app.innerHTML=adminView(); return; }
-  if(session.role==='viewer'){ app.innerHTML=viewerView(); return; }
-  if(session.role==='tech'){ app.innerHTML=techView(); return; }
+  var _dcBtn='<button type="button" title="DCEM" onclick="if(session.role===\'admin\')adminTab=\'dcem\';else if(session.role===\'tech\')techTab=\'dcem\';else if(session.role===\'viewer\')viewerTab=\'dcem\';render()" style="position:fixed;left:14px;bottom:14px;z-index:9990;width:58px;height:58px;border-radius:50%;border:none;background:#f59e0b;color:#fff;font-size:24px;box-shadow:0 4px 14px rgba(0,0,0,.35);cursor:pointer">⚡<span style="display:block;font-size:9px;font-weight:800;line-height:1">DCEM</span></button>';
+  if(session.role==='admin'){ app.innerHTML=adminView()+_dcBtn; return; }
+  if(session.role==='viewer'){ app.innerHTML=viewerView()+_dcBtn; return; }
+  if(session.role==='tech'){ app.innerHTML=techView()+_dcBtn; return; }
   session=null; try{ store.del(SKEY); }catch(e){} app.innerHTML=loginView();
 }
 function render(err){ try{ renderInner(err); }catch(e){ try{ var app=document.getElementById('app'); if(app) app.innerHTML='<div class=\'msg\'>Kuch gadbad ho gayi - page ko reload karo.<br><small>'+String(e&&e.message||e).replace(/</g,'&lt;')+'</small><br><br><button class=\'p\' onclick=\'location.reload()\'>Reload</button></div>'; }catch(e2){} } }
@@ -1770,15 +1770,15 @@ try{ render(); }catch(e){
   var dcSub='sites', dcSite='', dcSiteQ='', dcTotal='', dcSmps='', dcTotal2='', dcDbl=[false,false], dcCh=dcBlank(), dcPh={}, dcMsg='', dcBusy='', dcLim=100, dcPicking=false;
   var F={q:'',cluster:'',tech:'',status:'',from:'',to:''}, SEL={};
   var OPCOS=['Airtel','Jio','VIL','BSNL','MUX','Other','Airtel+VIL'];
-  var LE='VR_DCX_E', LD='VR_DCX_D';
-  var DBU=String(DB_URL||'').replace(/\/$/,'')+'/dcx';
+  var LE='VR_DCX2_E', LD='VR_DCX2_D'; /* PURANA DCEM DATA COMPLETE HATAYA - naya khali store */
+  var DBU=String(DB_URL||'').replace(/\/$/,'')+'/dcx2';
   function dcBlank(){ var a=[]; for(var i=0;i<8;i++) a.push({op:'',amp:''}); return a; } /* 0-3 = SMPS 1, 4-7 = SMPS 2 */
   function jget(k,def){ try{ var v=JSON.parse(store.get(k)); return (v&&typeof v==='object')?v:def; }catch(e){ return def; } }
   var E={}, D={}, syncState='', hydrated=false, dirty=true, lastMeta=null;
 
   /* ---------- local storage: IndexedDB (bada quota) ---------- */
   var memP={}, idbOK=false;
-  var idbP=new Promise(function(res){ try{ var q=indexedDB.open('vrdcx',1); q.onupgradeneeded=function(){ q.result.createObjectStore('p'); }; q.onsuccess=function(){ idbOK=true; res(q.result); }; q.onerror=function(){ res(null); }; q.onblocked=function(){ res(null); }; }catch(e){ res(null); } });
+  var idbP=new Promise(function(res){ try{ var q=indexedDB.open('vrdcx2',1); q.onupgradeneeded=function(){ q.result.createObjectStore('p'); }; q.onsuccess=function(){ idbOK=true; res(q.result); }; q.onerror=function(){ res(null); }; q.onblocked=function(){ res(null); }; }catch(e){ res(null); } });
   function rawGet(key){ return idbP.then(function(d){ if(!d) return null; return new Promise(function(res){ try{ var r=d.transaction('p').objectStore('p').get(key); r.onsuccess=function(){ res(r.result||null); }; r.onerror=function(){ res(null); }; }catch(e){ res(null); } }); }); }
   function pGet(key){ if(memP[key]) return Promise.resolve(memP[key]); return rawGet(key); }
   function pPut(key,v){ memP[key]=v; return idbP.then(function(d){ if(!d) return; return new Promise(function(res){ try{ var t=d.transaction('p','readwrite'); t.objectStore('p').put(v,key); t.oncomplete=res; t.onerror=res; t.onabort=res; }catch(e){ res(); } }); }); }
@@ -1820,10 +1820,7 @@ try{ render(); }catch(e){
       });
     }).catch(function(){ syncState='off'; }).then(function(){ syncing=false; dcPaintAct(); });
   }
-  function dcMigrate(){ /* purani db.dcLoad entries bhi safe store me aa jayein */
-    var ch=false; (db.dcLoad||[]).forEach(function(r){ if(r&&r.id&&!E[r.id]&&!D[r.id]){ E[r.id]=r; ch=true; } });
-    if(ch){ dirty=true; persist(); }
-  }
+  function dcMigrate(){ if(db.dcLoad&&db.dcLoad.length) db.dcLoad=[]; }
   idbP.then(function(d){
     if(!d){ E=jget(LE,{}); D=jget(LD,{}); return; }
     return rawGet('__E').then(function(e){ if(e) Object.keys(e).forEach(function(k){ E[k]=e[k]; }); return rawGet('__D'); }).then(function(dd){ if(dd) Object.keys(dd).forEach(function(k){ D[k]=1; }); });
@@ -1865,7 +1862,7 @@ try{ render(); }catch(e){
   function dcCompress(file){
     return new Promise(function(res,rej){
       var fr=new FileReader();
-      fr.onload=function(){ var im=new Image(); im.onload=function(){ var M=1280,k=Math.min(1,M/Math.max(im.width,im.height)); var c=document.createElement('canvas'); c.width=Math.round(im.width*k); c.height=Math.round(im.height*k); c.getContext('2d').drawImage(im,0,0,c.width,c.height); res(c.toDataURL('image/jpeg',0.72)); }; im.onerror=rej; im.src=fr.result; };
+      fr.onload=function(){ var im=new Image(); im.onload=function(){ var M=720,k=Math.min(1,M/Math.max(im.width,im.height)); var c=document.createElement('canvas'); c.width=Math.round(im.width*k); c.height=Math.round(im.height*k); c.getContext('2d').drawImage(im,0,0,c.width,c.height); res(c.toDataURL('image/jpeg',0.55)); }; im.onerror=rej; im.src=fr.result; };
       fr.onerror=rej; fr.readAsDataURL(file);
     });
   }
@@ -2092,6 +2089,7 @@ try{ render(); }catch(e){
       list.forEach(function(c,i){
         if(c.op&&!String(c.amp||'').trim()) errs.push(pre+'Channel '+(i+1)+' ('+c.op+') me Amp bharna jaruri hai');
         if(!c.op&&String(c.amp||'').trim()) errs.push(pre+'Channel '+(i+1)+': Amp bhara hai to pehle OPCO select karo');
+        if(c.op&&!dcPh[n*4+i]) errs.push(pre+'Channel '+(i+1)+' ('+c.op+') ki Photo mandatory hai - photo lagao tabhi Submit hoga');
       });
     });
     if(errs.length){ dcMsg='<div class="msg e">'+errs.join('<br>')+'</div>'; R(); window.scrollTo(0,0); return; }
@@ -2168,11 +2166,11 @@ try{ render(); }catch(e){
     if(!canEdit()&&dcSub==='form') dcSub='sites';
     dcMigrate();
     function b(k,t){ return '<button class="'+(dcSub===k?'on':'')+'" onclick="window.DCSUBTAB(\''+k+'\')">'+t+'</button>'; }
-    var h='<div class="tabs">'+b('sites','📍 Sites Status')+(canEdit()?b('form','➕ Nayi Entry'):'')+b('entries','📄 Entries ('+dcBase().length+')')+'</div>'+dcMsg;
-    if(dcSub==='form') return h+formHtml();
+    var h='<div class="dc-head"><span class="dc-title">⚡ DCEM</span><span class="dc-ver">v5</span></div><div class="tabs dc-tabs">'+b('sites','📍 Sites Status')+(canEdit()?b('form','➕ Nayi Entry'):'')+b('entries','📄 Entries ('+dcBase().length+')')+'</div>'+dcMsg;
+    if(dcSub==='form') return '<div class="dc-wrap">'+h+formHtml()+'</div>';
     var inner='<div id="dcFilterBox">'+filterHtml()+'</div><div id="dcActBox">'+actHtml()+'</div>';
-    if(dcSub==='sites'){ var o=statusRows(); return h+'<div id="dcSummary">'+summaryHtml(o)+'</div>'+inner+'<div id="dcListBox">'+sitesListHtml(o)+'</div>'; }
-    return h+inner+'<div id="dcListBox">'+entriesListHtml()+'</div>';
+    if(dcSub==='sites'){ var o=statusRows(); return '<div class="dc-wrap">'+h+'<div id="dcSummary">'+summaryHtml(o)+'</div>'+inner+'<div id="dcListBox">'+sitesListHtml(o)+'</div></div>'; }
+    return '<div class="dc-wrap">'+h+inner+'<div id="dcListBox">'+entriesListHtml()+'</div></div>';
   }
   window.dcemView=dcemView;
 
@@ -2210,6 +2208,7 @@ try{ render(); }catch(e){
   st.textContent='.dc-tbl{border-collapse:collapse!important} .dc-tbl th,.dc-tbl td{border:1px solid #cbd5e1!important;padding:6px 8px!important;vertical-align:top;white-space:normal!important} .dc-tbl th.dc-f1,.dc-tbl td.dc-f1{position:sticky!important;left:0!important;z-index:3!important;background:#fff!important;min-width:130px} .dc-tbl th.dc-f2,.dc-tbl td.dc-f2{position:sticky!important;left:130px!important;z-index:3!important;background:#fff!important;min-width:170px} .dc-tbl thead th.dc-f1,.dc-tbl thead th.dc-f2{background:#1f2937!important;color:#fff!important;z-index:4!important} .dcbtn{display:inline-block;margin:0;padding:8px 12px;border:1px solid #bbb;border-radius:6px;background:#eef2ff;font-weight:600;font-size:13px;cursor:pointer;text-align:center}'
     +' @keyframes dcblink{0%,100%{color:#d00000;background:#ffd9d9}50%{color:#fff;background:#d00000}} .dc-blink{display:inline-block;font-weight:800;padding:2px 8px;border-radius:5px;text-decoration:none;animation:dcblink 1s infinite;border:1px solid #d00000}'
     +' @media (max-width:820px){.dc-tbl td.dc-f1,.dc-tbl td.dc-f2{position:static!important}}';
+  st.textContent+="\n.dc-wrap{max-width:1100px;margin:0 auto;padding:2px 2px 90px}\n.dc-head{display:flex;align-items:center;gap:8px;margin:4px 0 10px}\n.dc-title{font-size:22px;font-weight:800;letter-spacing:.2px}\n.dc-ver{background:#111827;color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px}\n.dc-wrap .dc-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}\n.dc-wrap .dc-tabs button{flex:1;min-width:130px;padding:12px 10px;border-radius:12px;border:1px solid #e5e7eb;background:#fff;font-weight:700}\n.dc-wrap .dc-tabs button.on{background:#111827;color:#fff;border-color:#111827}\n.dc-wrap .card{border:1px solid #e5e7eb!important;border-radius:16px!important;box-shadow:0 1px 3px rgba(16,24,40,.06);padding:14px!important;background:#fff}\n.dc-wrap .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}\n.dc-wrap label{font-size:13px;font-weight:700;color:#374151;margin:10px 0 5px;display:block}\n.dc-wrap input,.dc-wrap select{width:100%;padding:11px 12px;border:1px solid #d1d5db;border-radius:10px;font-size:15px;background:#fff;box-sizing:border-box}\n.dc-wrap .msg{border-radius:12px;padding:12px 14px;line-height:1.5}\n.dc-wrap table{width:100%;border-collapse:separate;border-spacing:0;background:#fff;border-radius:14px;overflow:hidden}\n.dc-wrap th{background:#111827!important;color:#fff!important;text-align:left;padding:11px 10px!important;font-size:13px}\n.dc-wrap td{padding:10px!important;border-bottom:1px solid #eef2f7!important;font-size:14px;vertical-align:middle}\n.dc-wrap tbody tr:nth-child(even) td{background:#f9fafb}\n.dc-wrap .badge{border-radius:999px;padding:4px 10px;font-weight:700;font-size:12px;white-space:nowrap}\n.dc-wrap button{border-radius:10px;padding:10px 14px;font-weight:700}\n.dc-wrap .dcbtn{border-radius:10px!important;background:#eef2ff!important;border:1px solid #c7d2fe!important;padding:10px 12px!important}\n.dc-wrap .sticky-submit{position:sticky;bottom:12px;display:flex;gap:10px;background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:10px;box-shadow:0 8px 24px rgba(16,24,40,.12);margin-top:14px}\n.dc-wrap .sticky-submit button{flex:1;padding:14px;font-size:16px}\n@media(max-width:640px){.dc-wrap .grid3{grid-template-columns:1fr}.dc-title{font-size:20px}}\n";
   document.head.appendChild(st);
   try{ if(session) render(); }catch(e){}
 })();
