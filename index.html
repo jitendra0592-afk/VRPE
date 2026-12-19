@@ -608,7 +608,7 @@ table.cr-tbl{table-layout:fixed!important;width:100%!important;min-width:780px;b
 </style>
 </head>
 <body><div class="vrone-splash" id="splash"><div class="vrone-name">VR <span>ONE</span></div><div class="gold-line"></div><div class="vrone-sub">Energy Department</div></div><script>try{if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){try{r.unregister();}catch(e){}});});} if(window.caches){caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k);});});}}catch(e){} setTimeout(function(){var s=document.getElementById('splash');if(s)s.classList.add('hide');},1800);</script>
-<header><b>VR Power Equipment Pvt. Ltd &nbsp;|&nbsp; Diesel</b><span style="background:#f59e0b;color:#111;font-weight:800;font-size:11px;padding:2px 8px;border-radius:999px">v7</span><span style="flex:1"></span><button id="inst" style="display:none;min-height:34px;padding:4px 12px" class="p">Install App</button><span id="hdr"></span></header>
+<header><b>VR Power Equipment Pvt. Ltd &nbsp;|&nbsp; Diesel</b><span style="background:#f59e0b;color:#111;font-weight:800;font-size:11px;padding:2px 8px;border-radius:999px">v8</span><span style="flex:1"></span><button id="inst" style="display:none;min-height:34px;padding:4px 12px" class="p">Install App</button><span id="hdr"></span></header>
 <div id="err"></div>
 <div class="wrap" id="app"></div>
 <script>
@@ -1900,10 +1900,12 @@ try{ render(); }catch(e){
     return {rows:rows,idx:idx,total:base.length,done:done};
   }
   function summaryHtml(o){
-    var pend=o.total-o.done, pc=o.total?Math.round(o.done*100/o.total):0;
-    var h='<div class="dc-stats"><div class="card" style="max-width:none;margin:0;padding:10px;text-align:center"><div class="small">Total Sites (allot)</div><div style="font-size:26px;font-weight:800">'+o.total+'</div></div>'
-      +'<div class="card" style="max-width:none;margin:0;padding:10px;text-align:center"><div class="small">✅ Submitted</div><div style="font-size:26px;font-weight:800;color:#0b6b32">'+o.done+'</div></div>'
-      +'<div class="card" style="max-width:none;margin:0;padding:10px;text-align:center"><div class="small">🔴 Submit Pending</div><div style="font-size:26px;font-weight:800;color:#c00">'+pend+'</div></div></div>'
+    var pend=o.total-o.done, pc=o.total?Math.round(o.done*100/o.total):0; var _tl=0; Object.keys(o.idx).forEach(function(k){ _tl+=dcLoadOf(o.idx[k].last); }); _tl=Math.round(_tl*100)/100;
+    var h='<div class="dc-stats">'
+      +'<div class="card" style="max-width:none;margin:0;text-align:center"><div class="small">Total Allot</div><div class="dc-stat-n">'+o.total+'</div></div>'
+      +'<div class="card" style="max-width:none;margin:0;text-align:center"><div class="small">✅ Submitted</div><div class="dc-stat-n" style="color:#0b6b32">'+o.done+'</div></div>'
+      +'<div class="card" style="max-width:none;margin:0;text-align:center"><div class="small">⏳ Pending</div><div class="dc-stat-n" style="color:#b45309">'+pend+'</div></div>'
+      +'<div class="card" style="max-width:none;margin:0;text-align:center"><div class="small">⚡ Total Load</div><div class="dc-stat-n" style="color:#1d4ed8">'+_tl+' A</div></div></div>'
       +'<div style="background:#e5e7eb;border-radius:8px;height:12px;overflow:hidden;margin-bottom:12px"><div style="background:#16a34a;height:12px;width:'+pc+'%"></div></div><div class="small" style="margin:-8px 0 10px">'+pc+'% complete</div>';
     if(!(session&&session.role==='tech')){
       var by={}, idx=o.idx;
@@ -2008,9 +2010,9 @@ try{ render(); }catch(e){
       return '<div class="row" style="margin-bottom:10px"><button class="g" onclick="window.DCSTXLS()">⬇ Status Excel (Pending / Submitted)</button><span style="flex:1"></span>'+st+'</div>';
     }
     var f=dcFiltered(), sc=f.filter(function(r){ return SEL[r.id]; }).length, t=sc?sc:f.length, ph=0;
-    (sc?f.filter(function(r){ return SEL[r.id]; }):f).forEach(function(r){ ph+=Object.keys(r.ph||{}).length; });
+    var _tl2=0; (sc?f.filter(function(r){ return SEL[r.id]; }):f).forEach(function(r){ ph+=Object.keys(r.ph||{}).length; _tl2+=dcLoadOf(r); }); _tl2=Math.round(_tl2*100)/100;
     return '<div class="row" style="margin-bottom:8px"><label class="chk" style="padding:6px 9px"><input type="checkbox" '+(f.length&&sc===f.length?'checked ':'')+'onchange="window.DCSELALL(this.checked)"> Sab select ('+f.length+')</label>'
-      +'<span class="small grow">'+(sc?sc+' entry select hain':'Koi select nahi - filter wali sab '+f.length+' entry download hongi')+' · 📷 '+ph+' photo</span>'+st+'</div>'
+      +'<span class="small grow">'+(sc?sc+' entry select hain':'Koi select nahi - filter wali sab '+f.length+' entry download hongi')+' · 📷 '+ph+' photo · ⚡ Total Load: <b>'+_tl2+' A</b></span>'+st+'</div>'
       +'<div class="row" style="margin-bottom:10px"><button class="g" '+(dcBusy?'disabled ':'')+'onclick="window.DCZIP()">⬇ Excel + Photos ZIP ('+t+')</button><button '+(dcBusy?'disabled ':'')+'onclick="window.DCXLS()">⬇ Sirf Excel ('+t+')</button></div>'
       +(dcBusy?'<div class="msg i">'+dcBusy+'</div>':'');
   }
@@ -2167,7 +2169,7 @@ try{ render(); }catch(e){
     if(!canEdit()&&dcSub==='form') dcSub='sites';
     dcMigrate();
     function b(k,t){ return '<button class="'+(dcSub===k?'on':'')+'" onclick="window.DCSUBTAB(\''+k+'\')">'+t+'</button>'; }
-    var h='<div class="dc-head"><span class="dc-title">⚡ DCEM</span><span class="dc-ver">v7</span></div><div class="tabs dc-tabs">'+b('sites','📍 Sites Status')+(canEdit()?b('form','➕ Nayi Entry'):'')+b('entries','📄 Entries ('+dcBase().length+')')+'</div>'+dcMsg;
+    var h='<div class="dc-head"><span class="dc-title">⚡ DCEM</span><span class="dc-ver">v8</span></div><div class="tabs dc-tabs">'+b('sites','📍 Sites Status')+(canEdit()?b('form','➕ Nayi Entry'):'')+b('entries','📄 Entries ('+dcBase().length+')')+'</div>'+dcMsg;
     if(dcSub==='form') return '<div class="dc-wrap">'+h+formHtml()+'</div>';
     var inner='<div id="dcFilterBox">'+filterHtml()+'</div><div id="dcActBox">'+actHtml()+'</div>';
     if(dcSub==='sites'){ var o=statusRows(); return '<div class="dc-wrap">'+h+'<div id="dcSummary">'+summaryHtml(o)+'</div>'+inner+'<div id="dcListBox">'+sitesListHtml(o)+'</div></div>'; }
