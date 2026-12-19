@@ -639,7 +639,7 @@ function cg(keys){
   return '<colgroup>'+keys.map(function(k){ return '<col style="width:'+(((CW[k]||9)*100)/t).toFixed(2)+'%">'; }).join('')+'</colgroup>';
 }
 function qq(s){ return "'" + s + "'"; }
-var filters={}, adminTab='data', pendingOtp=null, otpPhone='';
+var filters={}, adminTab='dcem', pendingOtp=null, otpPhone='';
 
 var BASECOLS=[['indus','ID'],['site','Site Name'],['stock','FS Stock'],['card','Card No'],
   ['cur','SNMP Stock'],['req','Diesel Req.'],['hrs','SNMP DG RH'],['avg','Avg SNMP RH'],['tech','Tech'],['cluster','Cluster']];
@@ -704,6 +704,7 @@ function load(){
   d.sites.forEach(function(x){ x.x=x.x||{}; x.xo=x.xo||{}; });
   (d.dates||[]).forEach(function(x){ if(x.vis===undefined) x.vis=true; });
   d.sites.forEach(function(s){ if(s.card&&!d.users[s.card]) d.users[s.card]={password:last4(s.card),mustChange:true,submitted:false}; });
+  (d.sites||[]).forEach(syncIdentity);
   ensureTechUsers(d);
   if(!d.notifs) d.notifs=[];
   if(!d.dcLoad) d.dcLoad=[];
@@ -744,7 +745,10 @@ function restoreMasterCols(d){
 function applyColOrder(d){ restoreMasterCols(d); if(!d||!d.masterColOrder||!d.masterColOrder.length||!MASTER_COLS) return; var ord={}; d.masterColOrder.forEach(function(k,i){ ord[k]=i; }); MASTER_COLS.sort(function(a,b){ return ((ord[a.key]==null?9999:ord[a.key])-(ord[b.key]==null?9999:ord[b.key])); }); }
 function normReq(v){ var s=String(v==null?'':v).trim().toLowerCase(); if(!s) return ''; if(s.indexOf('not')>-1||s==='nok'||s==='no') return 'Not OK'; return 'ok'; }
 function inStockSet(s){ if(db.stockIds&&db.stockIds.length){ return db.stockIds.indexOf(String(s.indus==null?'':s.indus).trim().toLowerCase())>-1; } return isRealStock(s.stock)||isRealStock(s.cur); }
-function inMasterSet(s){ if(db.masterIds&&db.masterIds.length){ return db.masterIds.indexOf(String(s.indus==null?'':s.indus).trim().toLowerCase())>-1; } return Object.keys(s.master||{}).some(function(k){ return ['indus','site','tech','cluster','card','dg'].indexOf(k)<0&&String(s.master[k]).trim()!==''; }); }
+var _msKey=null,_msSet=null;
+function inMasterSet(s){ if(db.masterIds&&db.masterIds.length){ if(_msKey!==db.masterIds){ _msKey=db.masterIds; _msSet={}; db.masterIds.forEach(function(i){ _msSet[i]=1; }); } return !!_msSet[String(s.indus==null?'':s.indus).trim().toLowerCase()]; } return Object.keys(s.master||{}).some(function(k){ return ['indus','site','tech','cluster','card','dg'].indexOf(k)<0&&String(s.master[k]).trim()!==''; }); }
+/* Master Data hi allotment ka source: Tech Name / Site Name / Cluster master se site pe copy hota hai, isse har site apne tech ko mil jati hai */
+function syncIdentity(s){ var m=s.master||{}, v; v=String(m.tech==null?'':m.tech).trim(); if(v) s.tech=v; v=String(m.site==null?'':m.site).trim(); if(v) s.site=v; v=String(m.cluster==null?'':m.cluster).trim(); if(v) s.cluster=v; }
 function norm(d){
   d.sites=(d.sites||[]).filter(function(x){return x;});
   var _seen={}, _dedup=[];
@@ -763,6 +767,7 @@ function norm(d){
   d.cols=(d.cols||[]).filter(function(x){return x;});
   if(d.vis.cluster===undefined) d.vis.cluster=1;
   d.sites.forEach(function(x){ x.x=x.x||{}; x.xo=x.xo||{}; });
+  (d.sites||[]).forEach(syncIdentity);
   ensureTechUsers(d);
   (d.sites||[]).forEach(function(s){ s.master=s.master||{}; s.mo=s.mo||{}; }); if(!d.masterRights) d.masterRights={};
   if(!d.notifs) d.notifs=[];
@@ -917,12 +922,8 @@ function doLogin(retried){
   var cand=[]; for(var tk in db.techUsers){ var tu=db.techUsers[tk]; var nameNorm=String(tu.name||tk||'').toLowerCase().replace(/\s+/g,''); if(String(tu.username||'').toLowerCase().replace(/\s+/g,'')===uNorm||nameNorm===uNorm) cand.push(tk); }
   if(cand.length){ var hit=''; cand.forEach(function(k){ if(!hit&&pwOk(db.techUsers[k].password,p)) hit=k; }); if(!hit){ if(loginRetry(retried)) return; return render('Incorrect password'); }
     session={role:'tech',card:(techCards(hit)[0]||''),tech:hit}; try{ recordLogin('tech',hit,(db.techUsers[hit]||{}).name||hit); }catch(e){} try{ store.set(SKEY,JSON.stringify(session)); }catch(e){} render(); return; }
-  var card=null;
-  var uc=u.replace(/\s+/g,'').toUpperCase(); for(var c in db.users){ if(c&&String(c).replace(/\s+/g,'').toUpperCase()===uc&&db.sites.some(function(x){ return x.card===c&&inStockSet(x); })){ card=c; break; } }
-  if(!card&&loginRetry(retried)) return;
-  if(!card) return render('Username / Card number nahi mila. Technician apna Username YA poora Naam daale (dono chalega) - apna Username Admin se poochho, Technician Logins me likha hai. Filler apna Card Number daale.');
-  if(!pwOk(db.users[card].password,p)) return render('Incorrect password');
-  session={role:'filler',card:card}; store.set(SKEY,JSON.stringify(session)); render();
+  if(loginRetry(retried)) return;
+  return render('Username nahi mila. Technician apna Username YA poora Naam daale - Username Admin se poochho (Users tab > Technician Logins).');
 }
 function verifyOtp(){
   if(document.getElementById('o').value.trim()!==pendingOtp){ document.getElementById('app').innerHTML=otpView('Incorrect OTP'); return; }
@@ -995,10 +996,10 @@ function xInput(c,i,v){
 
 
 /* ===== TECH VIEW (sirf dekhne ke liye) ===== */
-var techTab='diesel';
+var techTab='dcem';
 function techDieselView(){ var T=session&&session.tech; var rows=db.sites.filter(function(s){ return !T||nkey(s.tech)===T; }).filter(function(s){ return !techDieselFilter|| (s.site+' '+s.indus).toLowerCase().indexOf(techDieselFilter.toLowerCase())>-1; }).filter(inStockSet); /* STOCK-OFF FIX: Technician View me Stock OFF hai to Diesel table hi nahi dikhega — sirf tab chhupana kaafi nahi tha, Viewer seedha yahan aa jata tha */ if(session&&session.role==='tech'&&!techStockFor(T)) return '<div class="msg i">Admin ne abhi aapka Stock (Diesel) view hide kiya hai.</div>'; if(session&&session.role==='viewer') rows=rows.filter(function(s){ return techStockOf(s.tech||'Unknown'); }); var totFS=0,totSN=0,totVar=0,nVar=0; rows.forEach(function(s){ var fs=numNA0(s.stock), sn=numNA0(s.cur); totFS+=fs; totSN+=sn; totVar+=Math.max(0,sn-fs); nVar++; }); var body=rows.map(function(s){ var fs=parseFloat(s.stock), sn=parseFloat(s.cur); var vr=Math.max(0,Math.round((numNA0(s.cur)-numNA0(s.stock))*100)/100); var vc=(shouldBlinkVariance(s)?' class="alert-var-cell"':''); return '<tr><td data-label="ID">'+esc(s.indus)+'</td><td data-label="Site Name">'+esc(s.site)+'</td><td data-label="Fuel Sensor Stock">'+esc(s.stock)+'</td><td data-label="SNMP Stock">'+esc(s.cur)+'</td><td data-label="Variance (SNMP - FS)"'+vc+'>'+(vr===''?'':vr)+'</td><td data-label="Tech">'+esc(s.tech)+'</td></tr>'; }).join(''); return (session&&session.role==='tech'?stockBanner():'')+'<div class="row" style="margin-bottom:10px"><input class="grow" placeholder="Search: Site / ID" value="'+esc(techDieselFilter)+'" oninput="techDieselFilter=this.value;render()"><span class="badge">'+rows.length+' sites</span><span class="badge">FS Total: '+totFS+'</span><span class="badge">SNMP Total: '+totSN+'</span><span class="badge">Variance Total: '+totVar+'</span></div><div class="tw tw-stock"><table><thead class="nofilter"><tr><th>ID</th><th>Site Name</th><th>Fuel Sensor Stock</th><th>SNMP Stock</th><th>Variance</th><th>Tech</th></tr></thead><tbody>'+(body||'<tr><td colspan="6">No sites</td></tr>')+'</tbody></table></div>'; }
 var techDieselFilter='';
-function techView(){ var T=session&&session.tech; var _stk=techStockFor(T), _mst=techMasterFor(T); if(!_stk&&_mst) techTab='master'; if(_stk&&!_mst) techTab='diesel'; var tabs='<div class="tabs">'+(_stk?'<button class="'+(techTab==='diesel'?'on':'')+'" onclick="techTab=\'diesel\';render()">⛽ Stock</button>':'')+(_mst?'<button class="'+(techTab==='master'?'on':'')+'" onclick="techTab=\'master\';render()">📋 Master Data</button>':'')+'</div>'; var head='<div class="row" style="margin-bottom:10px"><span style="flex:1"></span><button onclick="showTechPw=1;render()">🔑 Change Your Password</button><button class="d" onclick="logout()">Logout</button></div>'+techPwCard(); if(T&&!_stk&&!_mst) return head+'<div class="msg i">Admin ne abhi aapko koi view allow nahi kiya.</div>'; if(T&&techHiddenFor(T)) return head+'<div class="msg i">Admin ne abhi aapka data hide kiya hai.</div>'; if(techTab==='master'){ return head+tabs+masterTechView(); } return head+tabs+techDieselView(); }
+function techView(){ var T=session&&session.tech; var _mst=techMasterFor(T); if(techTab!=='master'||!_mst) techTab='dcem'; var tabs='<div class="tabs"><button class="'+(techTab==='dcem'?'on':'')+'" onclick="techTab=\'dcem\';render()">⚡ DCEM</button>'+(_mst?'<button class="'+(techTab==='master'?'on':'')+'" onclick="techTab=\'master\';render()">📋 Master Data</button>':'')+'</div>'; var head='<div class="row" style="margin-bottom:10px"><span style="flex:1"></span><button onclick="showTechPw=1;render()">🔑 Change Your Password</button><button class="d" onclick="logout()">Logout</button></div>'+techPwCard(); if(T&&techHiddenFor(T)) return head+'<div class="msg i">Admin ne abhi aapka data hide kiya hai.</div>'; if(techTab==='master') return head+tabs+masterTechView(); return head+tabs+(window.dcemView?dcemView():''); }
 function techStockOf(k){ if(!db.techStock) db.techStock={}; return db.techStock[k]===undefined?1:(db.techStock[k]?1:0); }
 function setTechStock(k,v){ if(!db.techStock) db.techStock={}; db.techStock[k]=v?1:0; saveKeys(['techStock']); render(); }
 function setAllTechStock(v){ if(!db.techStock) db.techStock={}; db.sites.forEach(function(s){ db.techStock[s.tech||'Unknown']=v?1:0; }); saveKeys(['techStock']); render(); }
@@ -1071,7 +1072,7 @@ function masterRights(){ if(!db.masterRights) db.masterRights={}; MASTER_COLS.fo
 function mVal(s,k){ if(s.master&&s.master[k]!=null&&String(s.master[k])!=='') return String(s.master[k]); return ''; }
 function mChanged(s,k){ return !!(s.mo&&(k in s.mo)&&String(s.mo[k])!==mVal(s,k)); }
 function mIsEmpty(s,k){ return mVal(s,k).trim()===''; }
-function setMaster(i,k,v,byAdmin){ var s=db.sites[i]; s.master=s.master||{}; s.mo=s.mo||{}; if(!(k in s.mo)) s.mo[k]=s.master[k]||''; s.master[k]=v; store.set(KEY,JSON.stringify(db)); var _ts=Date.now(); lastMetaTs=_ts; var _P='sites/'+i+'/'; remotePut(_P+'master/'+k,v); remotePut(_P+'mo/'+k,s.mo[k]); remotePut('meta',{ts:_ts}); }
+function setMaster(i,k,v,byAdmin){ var s=db.sites[i]; s.master=s.master||{}; s.mo=s.mo||{}; if(!(k in s.mo)) s.mo[k]=s.master[k]||''; s.master[k]=v; if(k==='tech'||k==='site'||k==='cluster'){ syncIdentity(s); try{ ensureTechUsers(); }catch(e){} } store.set(KEY,JSON.stringify(db)); var _ts=Date.now(); lastMetaTs=_ts; var _P='sites/'+i+'/'; remotePut(_P+'master/'+k,v); remotePut(_P+'mo/'+k,s.mo[k]); remotePut('meta',{ts:_ts}); }
 function setMasterRight(k,f,v){ masterRights()[k][f]=v?1:0; saveKeys(['masterRights']); render(); }
 function masterColsForTech(){ var r=masterRights(); return MASTER_COLS.filter(function(c){ if(c.key==='tech'&&(session&&(session.tech||session.role==='tech'))) return false; return r[c.key].vis; }); }
 function masterCellHtml(s,i,c,canEdit,frozen,lockFilled){ var v=mVal(s,c.key); var cls=(mChanged(s,c.key)?'changedcell ':'')+(mIsEmpty(s,c.key)?'emptycell':''); if(lockFilled&&!canEdit&&v.trim()!==''&&c.key!=='dg') return '<td class="'+cls+' mc-'+c.key+' lockedcell" data-label="'+esc(c.label)+'" title="Standard value - locked">'+esc(v)+'</td>'; if(frozen||!canEdit) return '<td class="'+cls+' mc-'+c.key+'" data-label="'+esc(c.label)+'">'+esc(v)+'</td>'; if(c.type==='select'){ var opts=String(c.options).split(','); if(v&&opts.indexOf(v)<0) opts=[v].concat(opts); return '<td class="'+cls+' mc-'+c.key+'" data-label="'+esc(c.label)+'"><select onchange="setMaster('+i+','+qq(c.key)+',this.value);this.parentElement.className=(this.value!==\''+esc(v).replace(/'/g,"\\'")+'\'?\'changedcell\':\'\')">'+[''].concat(opts).map(function(o){ return '<option'+(o===v?' selected':'')+'>'+esc(o)+'</option>'; }).join('')+'</select></td>'; } return '<td class="'+cls+' mc-'+c.key+'" data-label="'+esc(c.label)+'"><input value="'+esc(v)+'" onchange="setMaster('+i+','+qq(c.key)+',this.value)"></td>'; }
@@ -1090,14 +1091,14 @@ function masterFillerView(){
   var changed=0, empty=0; rows.forEach(function(o){ cols.forEach(function(c){ if(mChanged(o.s,c.key))changed++; if(mIsEmpty(o.s,c.key))empty++; }); });
   return techPwCard()+'<div class="row" style="margin-bottom:10px"><span class="badge">'+rows.length+' sites (sirf aapke cards)</span><span class="badge no">'+empty+' Empty cells (red)</span><span style="background:#fff3a8;padding:2px 7px;border-radius:20px;font-size:11px">'+changed+' Changed (yellow)</span><span style="flex:1"></span><button onclick="fillerTab=\'diesel\';render()">⬅ Diesel View</button><button class="d" onclick="logout()">Logout</button></div><div class="msg i">Ye Master view <b>sirf dekhne</b> ke liye hai — edit ka right sirf Technician / Admin ko hai. Aapka Diesel form + Submit isse alag hai, isse koi link nahi.</div><div class="row" style="margin-bottom:10px"><input class="grow" placeholder="Search: Site / INDUS ID" value="'+esc(masterTechFilter)+'" oninput="masterTechFilter=this.value;render()"></div><div class="tw tw-master"><table><thead class="nofilter"><tr>'+head+'</tr></thead><tbody>'+(body||'<tr><td>No sites</td></tr>')+'</tbody></table></div>';
 }
-function masterTechView(){ var T=session&&session.tech; var rows=db.sites.map(function(s,i){return{s:s,i:i};}).filter(function(o){ return inMasterSet(o.s)&&(!T||nkey(mVal(o.s,'tech'))===T)&&(!(session&&session.role==='viewer')||techMasterOf(mVal(o.s,'tech')||'Unknown'))&&(!masterTechFilter|| (mVal(o.s,'site')+' '+mVal(o.s,'indus')+' '+mVal(o.s,'tech')).toLowerCase().indexOf(masterTechFilter.toLowerCase())>-1); }); /* MASTER-OFF FIX: Viewer ko Master OFF wale techs ki rows nahi dikhengi */ var cols=masterColsForTech(); if(!cols.length) return '<div class="msg i">Admin ne abhi koi Master column visible nahi kiya.</div>'; var frozen=T?!!(db.techSub&&db.techSub[T]):false; var r=masterRights(); var head=cols.map(function(c){return '<th class="mc-'+c.key+'">'+esc(c.label)+'</th>';}).join(''); var body=rows.map(function(o){ var cells=cols.map(function(c){ return masterCellHtml(o.s,o.i,c,(session&&session.role==='viewer')?false:(!!r[c.key].edit&&!frozen),frozen,true); }).join(''); return '<tr>'+cells+'</tr>'; }).join(''); var changed=0, empty=0; rows.forEach(function(o){ cols.forEach(function(c){ if(mChanged(o.s,c.key))changed++; if(mIsEmpty(o.s,c.key))empty++; }); }); if(session&&session.role==='tech'){ return '<div class="row" style="margin-bottom:10px"><span class="badge">'+rows.length+' sites</span><span class="badge no">'+empty+' Empty cells (red)</span><span style="background:#fff3a8;padding:2px 7px;border-radius:20px;font-size:11px">'+changed+' Changed (yellow)</span></div>'+(frozen?'<div class="msg o">Submitted - Master edit is locked. 🔒</div>':'')+'<div class="row" style="margin-bottom:10px"><input id="mtf" class="grow" placeholder="Search: Site / INDUS ID" value="'+esc(masterTechFilter)+'" oninput="masterTechFilter=this.value;render()"></div><div class="tw tw-master"><table><thead class="nofilter"><tr>'+head+'</tr></thead><tbody>'+(body||'<tr><td>No sites</td></tr>')+'</tbody></table></div>'; } return ((session&&session.role==='viewer')?'':techPwCard())+'<div class="row" style="margin-bottom:10px"><span class="badge">'+rows.length+' sites</span><span class="badge no">'+empty+' Empty cells (red)</span><span style="background:#fff3a8;padding:2px 7px;border-radius:20px;font-size:11px">'+changed+' Changed (yellow)</span><span style="flex:1"></span><button onclick="fillerTab=\'diesel\';render()">⬅ Diesel View</button><button class="d" onclick="logout()">Logout</button></div>'+(frozen?'<div class="msg o">Submitted - Master edit is locked. 🔒</div>':'')+'<div class="row" style="margin-bottom:10px"><input id="mtf" class="grow" placeholder="Search: Site / INDUS ID" value="'+esc(masterTechFilter)+'" oninput="masterTechFilter=this.value;render()"></div><div class="tw tw-master"><table><thead class="nofilter"><tr>'+head+'</tr></thead><tbody>'+(body||'<tr><td>No sites</td></tr>')+'</tbody></table></div>'; }
+function masterTechView(){ var T=session&&session.tech; var rows=db.sites.map(function(s,i){return{s:s,i:i};}).filter(function(o){ return inMasterSet(o.s)&&(!T||nkey(mVal(o.s,'tech'))===T)&&(!(session&&session.role==='viewer')||techMasterOf(mVal(o.s,'tech')||'Unknown'))&&(!masterTechFilter|| (mVal(o.s,'site')+' '+mVal(o.s,'indus')+' '+mVal(o.s,'tech')).toLowerCase().indexOf(masterTechFilter.toLowerCase())>-1); }); /* MASTER-OFF FIX: Viewer ko Master OFF wale techs ki rows nahi dikhengi */ var cols=masterColsForTech(); if(!cols.length) return '<div class="msg i">Admin ne abhi koi Master column visible nahi kiya.</div>'; var frozen=T?!!(db.techSub&&db.techSub[T]):false; var r=masterRights(); var head=cols.map(function(c){return '<th class="mc-'+c.key+'">'+esc(c.label)+'</th>';}).join(''); var _lim=(session&&session.role==='tech')?rows.length:300; var body=rows.slice(0,_lim).map(function(o){ var cells=cols.map(function(c){ return masterCellHtml(o.s,o.i,c,(session&&session.role==='viewer')?false:(!!r[c.key].edit&&!frozen),frozen,true); }).join(''); return '<tr>'+cells+'</tr>'; }).join(''); var changed=0, empty=0; rows.forEach(function(o){ cols.forEach(function(c){ if(mChanged(o.s,c.key))changed++; if(mIsEmpty(o.s,c.key))empty++; }); }); if(session&&session.role==='tech'){ return '<div class="row" style="margin-bottom:10px"><span class="badge">'+rows.length+' sites</span><span class="badge no">'+empty+' Empty cells (red)</span><span style="background:#fff3a8;padding:2px 7px;border-radius:20px;font-size:11px">'+changed+' Changed (yellow)</span></div>'+(frozen?'<div class="msg o">Submitted - Master edit is locked. 🔒</div>':'')+'<div class="row" style="margin-bottom:10px"><input id="mtf" class="grow" placeholder="Search: Site / INDUS ID" value="'+esc(masterTechFilter)+'" oninput="masterTechFilter=this.value;render()"></div><div class="tw tw-master"><table><thead class="nofilter"><tr>'+head+'</tr></thead><tbody>'+(body||'<tr><td>No sites</td></tr>')+'</tbody></table></div>'; } return ((session&&session.role==='viewer')?'':techPwCard())+(rows.length>_lim?'<div class="msg i">Pehli '+_lim+' rows dikh rahi hain - search se site dhoondho ya <b>Export Full Data (Excel)</b> lo.</div>':'')+'<div class="row" style="margin-bottom:10px"><span class="badge">'+rows.length+' sites</span><span class="badge no">'+empty+' Empty cells (red)</span><span style="background:#fff3a8;padding:2px 7px;border-radius:20px;font-size:11px">'+changed+' Changed (yellow)</span></div>'+(frozen?'<div class="msg o">Submitted - Master edit is locked. 🔒</div>':'')+'<div class="row" style="margin-bottom:10px"><input id="mtf" class="grow" placeholder="Search: Site / INDUS ID" value="'+esc(masterTechFilter)+'" oninput="masterTechFilter=this.value;render()"></div><div class="tw tw-master"><table><thead class="nofilter"><tr>'+head+'</tr></thead><tbody>'+(body||'<tr><td>No sites</td></tr>')+'</tbody></table></div>'; }
 function masterAdminView(){ var cols=MASTER_COLS; var rows=db.sites.map(function(s,i){return{s:s,i:i};}).filter(function(o){ return inMasterSet(o.s)&&(!masterAdminFilter|| (mVal(o.s,'site')+' '+mVal(o.s,'indus')+' '+mVal(o.s,'tech')+' '+mVal(o.s,'cluster')).toLowerCase().indexOf(masterAdminFilter.toLowerCase())>-1); }); var head=cols.map(function(c){return '<th class="mc-'+c.key+'">'+esc(c.label)+'</th>';}).join(''); var body=rows.slice(0,300).map(function(o){ return '<tr>'+cols.map(function(c){ return masterCellHtml(o.s,o.i,c,true,false); }).join('')+'</tr>'; }).join(''); var changed=0,empty=0; rows.forEach(function(o){ cols.forEach(function(c){ if(mChanged(o.s,c.key))changed++; if(mIsEmpty(o.s,c.key))empty++; }); }); return '<div class="msg i">Admin Master: sab sites, sab columns edit kar sakte ho. Tech ka badla hua cell <b style="background:#fff3a8">yellow</b>, khaali cell <b style="color:#a40000">red</b>. Pehle 300 rows dikh rahe hain - filter se tech/site dhoondho, ya neeche se poora CSV download karo.</div><div class="row" style="margin-bottom:10px"><input class="grow" placeholder="Filter: Tech / Site / INDUS ID / Cluster" value="'+esc(masterAdminFilter)+'" oninput="masterAdminFilter=this.value;render()"><button class="g" onclick="exportMasterCsv()">⬇ Master CSV (sab)</button><button class="g" onclick="exportMasterXls()">⬇ Master Excel (yellow)</button></div><div class="row" style="margin-bottom:10px"><span class="badge">'+rows.length+' sites (filter)</span><span class="badge no">'+empty+' khaali cells</span><span style="background:#fff3a8;padding:2px 7px;border-radius:20px;font-size:11px">'+changed+' tech-changed cells</span></div><div class="tw"><table><thead class="nofilter"><tr>'+head+'</tr></thead><tbody>'+(body||'<tr><td>No rows</td></tr>')+'</tbody></table></div>'; }
-function masterTab(){ var r=masterRights(); var st=function(c){ var x=r[c.key]||{}; return {read:!!x.vis, edit:!!x.edit, hide:!x.vis}; }; var allW=function(w){ return MASTER_COLS.every(function(c){ return st(c)[w]; }); }; var headChk=function(w,txt){ return '<label class="cr-h"><input type="checkbox" '+(allW(w)?'checked':'')+' onchange="setAllCr(\''+w+'\',this.checked)"> '+txt+'</label>'; }; var rights=MASTER_COLS.map(function(c,i){ var s=st(c); var cb=function(w,txt,chk){ return '<label class="cr-r"><input type="checkbox" '+(chk?'checked':'')+' onchange="setCrCheck('+qq(c.key)+',\''+w+'\',this.checked)"> '+txt+'</label>'; }; return '<tr><td>'+(i+1)+'</td><td><b>'+esc(c.label)+'</b> <small>('+esc(c.group)+')</small></td><td>'+cb('read','Tech Read',s.read)+'</td><td>'+cb('edit','Tech Edit',s.edit)+'</td><td>'+cb('hide','Hide Column',s.hide)+'</td><td><button type="button" class="cr-mv" onclick="moveMasterCol('+qq(c.key)+',-1)" '+(i===0?'disabled':'')+'>↑</button> <button type="button" class="cr-mv" onclick="moveMasterCol('+qq(c.key)+',1)" '+(i===MASTER_COLS.length-1?'disabled':'')+'>↓</button></td></tr>'; }).join(''); return '<h2 style="font-size:15px">Master (Standard) - Admin Control</h2><div class="msg i">Yahi <b>standard master</b> hai. Admin upload karega to sabko (tech + viewer) yahi dikhega. <b>Master upload sirf Master data badlega — stock (FS / SNMP) ko haath nahi lagayega.</b> Stock upload ke liye <b>Stock Upload</b> tab hai. Neeche har column ke saamne tick karo ki tech ko dikhe / tech edit kar sake. <b>DG / Non-DG</b> by-default tech-editable hai.</div>'+tplSection()+'<h2 style="font-size:15px;margin:20px 0 8px">➕ Nayi Site Add Karo (Technician bhi yahan se nahi, admin yahan se)</h2><div class="card" style="max-width:none"><label>INDUS ID *</label><input id="ns_indus"><label>Site Name *</label><input id="ns_site"><label>Technician Name *</label><input id="ns_tech"><label>Cluster</label><input id="ns_cluster"><label>Card No (khali ho to INDUS ID hi card banega)</label><input id="ns_card"><label>DG / Non-DG</label><select id="ns_dg"><option value=""></option><option>DG</option><option>Non-DG</option></select><button class="p" style="margin-top:10px" onclick="addMasterSite()">+ Site Add Karo</button><div id="nsmsg"></div></div><h2 style="font-size:15px;margin:20px 0 8px">Column Rights</h2><div class="msg i">Top to bottom = Master table me column order. <b>↑ ↓</b> se priority badlo. <b>Tech Read</b> aur <b>Tech Edit</b> alag-alag tick hain — <b>dono ek saath</b> bhi tick kar sakte ho. Header wali tick se <b>saare column</b> ek saath badlenge.</div><div class="cr-wrap"><table class="cr-tbl"><thead><tr><th>#</th><th>Column Name</th><th>'+headChk('read','Tech Read')+'</th><th>'+headChk('edit','Tech Edit')+'</th><th>'+headChk('hide','Hide Column')+'</th><th>Move</th></tr></thead><tbody>'+rights+'</tbody></table></div><div class="card" style="max-width:none;margin-top:14px"><h2 style="font-size:15px">➕ Add New Column (at the end)</h2><label>Column Name *</label><input id="nc_name" placeholder="e.g. New Remark"><label>Group</label><input id="nc_group" placeholder="e.g. Site" value="Site"><div class="row" style="margin:8px 0"><label style="display:inline-flex;align-items:center;gap:5px;font-weight:600"><input type="checkbox" id="nc_read" checked> Tech Read</label><label style="display:inline-flex;align-items:center;gap:5px;font-weight:600"><input type="checkbox" id="nc_edit"> Tech Edit</label><label style="display:inline-flex;align-items:center;gap:5px;font-weight:600"><input type="checkbox" id="nc_hide"> Hide Column</label></div><button class="p" onclick="addMasterCol()">+ Add Column</button><div id="ncmsg"></div></div>'+masterAdminView(); }
+function masterTab(){ var r=masterRights(); var st=function(c){ var x=r[c.key]||{}; return {read:!!x.vis, edit:!!x.edit, hide:!x.vis}; }; var allW=function(w){ return MASTER_COLS.every(function(c){ return st(c)[w]; }); }; var headChk=function(w,txt){ return '<label class="cr-h"><input type="checkbox" '+(allW(w)?'checked':'')+' onchange="setAllCr(\''+w+'\',this.checked)"> '+txt+'</label>'; }; var rights=MASTER_COLS.map(function(c,i){ var s=st(c); var cb=function(w,txt,chk){ return '<label class="cr-r"><input type="checkbox" '+(chk?'checked':'')+' onchange="setCrCheck('+qq(c.key)+',\''+w+'\',this.checked)"> '+txt+'</label>'; }; return '<tr><td>'+(i+1)+'</td><td><b>'+esc(c.label)+'</b> <small>('+esc(c.group)+')</small></td><td>'+cb('read','Tech Read',s.read)+'</td><td>'+cb('edit','Tech Edit',s.edit)+'</td><td>'+cb('hide','Hide Column',s.hide)+'</td><td><button type="button" class="cr-mv" onclick="moveMasterCol('+qq(c.key)+',-1)" '+(i===0?'disabled':'')+'>↑</button> <button type="button" class="cr-mv" onclick="moveMasterCol('+qq(c.key)+',1)" '+(i===MASTER_COLS.length-1?'disabled':'')+'>↓</button></td></tr>'; }).join(''); return '<h2 style="font-size:15px">Master (Standard) - Admin Control</h2><div class="msg i">Yahi <b>standard master</b> hai. Admin upload karega to sabko (tech + viewer) yahi dikhega. Upload ke baad saari sites <b>Tech Name</b> ke hisaab se Tech ke <b>DCEM</b> me allot ho jati hain. Neeche har column ke saamne tick karo ki tech ko dikhe / tech edit kar sake. <b>DG / Non-DG</b> by-default tech-editable hai.</div>'+tplSection()+'<h2 style="font-size:15px;margin:20px 0 8px">➕ Nayi Site Add Karo (Technician bhi yahan se nahi, admin yahan se)</h2><div class="card" style="max-width:none"><label>INDUS ID *</label><input id="ns_indus"><label>Site Name *</label><input id="ns_site"><label>Technician Name *</label><input id="ns_tech"><label>Cluster</label><input id="ns_cluster"><label>Card No (khali ho to INDUS ID hi card banega)</label><input id="ns_card"><label>DG / Non-DG</label><select id="ns_dg"><option value=""></option><option>DG</option><option>Non-DG</option></select><button class="p" style="margin-top:10px" onclick="addMasterSite()">+ Site Add Karo</button><div id="nsmsg"></div></div><h2 style="font-size:15px;margin:20px 0 8px">Column Rights</h2><div class="msg i">Top to bottom = Master table me column order. <b>↑ ↓</b> se priority badlo. <b>Tech Read</b> aur <b>Tech Edit</b> alag-alag tick hain — <b>dono ek saath</b> bhi tick kar sakte ho. Header wali tick se <b>saare column</b> ek saath badlenge.</div><div class="cr-wrap"><table class="cr-tbl"><thead><tr><th>#</th><th>Column Name</th><th>'+headChk('read','Tech Read')+'</th><th>'+headChk('edit','Tech Edit')+'</th><th>'+headChk('hide','Hide Column')+'</th><th>Move</th></tr></thead><tbody>'+rights+'</tbody></table></div><div class="card" style="max-width:none;margin-top:14px"><h2 style="font-size:15px">➕ Add New Column (at the end)</h2><label>Column Name *</label><input id="nc_name" placeholder="e.g. New Remark"><label>Group</label><input id="nc_group" placeholder="e.g. Site" value="Site"><div class="row" style="margin:8px 0"><label style="display:inline-flex;align-items:center;gap:5px;font-weight:600"><input type="checkbox" id="nc_read" checked> Tech Read</label><label style="display:inline-flex;align-items:center;gap:5px;font-weight:600"><input type="checkbox" id="nc_edit"> Tech Edit</label><label style="display:inline-flex;align-items:center;gap:5px;font-weight:600"><input type="checkbox" id="nc_hide"> Hide Column</label></div><button class="p" onclick="addMasterCol()">+ Add Column</button><div id="ncmsg"></div></div>'+masterAdminView(); }
 function setCrCheck(k,which,v){ var r=masterRights(); if(!r[k]) r[k]={vis:1,edit:0,adminEdit:1}; if(which==='read'){ r[k].vis=v?1:0; if(!v) r[k].edit=0; } if(which==='edit'){ r[k].edit=v?1:0; if(v) r[k].vis=1; } if(which==='hide'){ r[k].vis=v?0:1; if(v) r[k].edit=0; } saveKeys(['masterRights']); render(); }
 function setAllCr(which,v){ if(((which==='hide'&&v)||(which==='read'&&!v))&&!confirm('Ye action SAARE Master columns ko tech view se HIDE kar dega. Pakka karna hai?')) return; var r=masterRights(); MASTER_COLS.forEach(function(c){ if(!r[c.key]) r[c.key]={vis:1,edit:0,adminEdit:1}; if(which==='read'){ r[c.key].vis=v?1:0; if(!v) r[c.key].edit=0; } if(which==='edit'){ r[c.key].edit=v?1:0; if(v) r[c.key].vis=1; } if(which==='hide'){ r[c.key].vis=v?0:1; if(v) r[c.key].edit=0; } }); saveKeys(['masterRights']); render(); }
 function moveMasterCol(k,dir){ var idx=-1; MASTER_COLS.forEach(function(c,i){ if(c.key===k) idx=i; }); if(idx<0) return; var j=idx+dir; if(j<0||j>=MASTER_COLS.length) return; var tmp=MASTER_COLS[idx]; MASTER_COLS[idx]=MASTER_COLS[j]; MASTER_COLS[j]=tmp; db.masterColOrder=MASTER_COLS.map(function(c){ return c.key; }); saveKeys(['masterColOrder']); render(); }
 function addMasterCol(){ var name=document.getElementById('nc_name').value.trim(), grp=document.getElementById('nc_group').value.trim()||'Site', out=document.getElementById('ncmsg'); if(!name){ out.innerHTML='<div class="msg e">Column Name likho</div>'; return; } var key=name.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,''); if(!key){ out.innerHTML='<div class="msg e">Column Name me letter / number chahiye</div>'; return; } var dup=false; MASTER_COLS.forEach(function(c){ if(c.key===key) dup=true; }); if(dup){ out.innerHTML='<div class="msg e">Ye column pehle se hai</div>'; return; } var rd=document.getElementById('nc_read').checked, ed=document.getElementById('nc_edit').checked, hd=document.getElementById('nc_hide').checked; var vis=hd?0:(rd||ed?1:0), edt=(hd?0:(ed?1:0)); MASTER_COLS.push({key:key,label:name,group:grp,custom:1}); db.masterCustomCols=db.masterCustomCols||[]; db.masterCustomCols.push({key:key,label:name,group:grp}); var r=masterRights(); r[key]={vis:vis,edit:edt,adminEdit:1}; db.masterColOrder=MASTER_COLS.map(function(c){ return c.key; }); saveKeys(['masterCustomCols','masterRights','masterColOrder']); out.innerHTML='<div class="msg o">Column add ho gaya - sabse last me.</div>'; render(); }
-function addMasterSite(){ var id=document.getElementById('ns_indus').value.trim(), site=document.getElementById('ns_site').value.trim(), tech=document.getElementById('ns_tech').value.trim(), cl=document.getElementById('ns_cluster').value.trim(), card=document.getElementById('ns_card').value.trim(), dg=document.getElementById('ns_dg').value; var out=document.getElementById('nsmsg'); if(!id||!site||!tech){ out.innerHTML='<div class="msg e">INDUS ID, Site Name aur Technician zaroori hai</div>'; return; } if(db.sites.some(function(s){ return String(s.indus).toLowerCase()===id.toLowerCase(); })){ out.innerHTML='<div class="msg e">Ye INDUS ID pehle se hai</div>'; return; } var s={indus:id,site:site,stock:'',card:'',cur:'',req:'ok',hrs:'',avg:'',tech:tech,cluster:cl,vals:{},x:{},xo:{},remark:'',master:{indus:id,site:site,tech:tech,cluster:cl,card:card,dg:dg},mo:{indus:id,site:site,tech:tech,cluster:cl,card:card,dg:dg}}; db.sites.push(s); ensureTechUsers(); save(); out.innerHTML='<div class="msg o">Site add ho gayi. Ab uski baaki detail Master table me bhar sakte ho.</div>'; render(); }
+function addMasterSite(){ var id=document.getElementById('ns_indus').value.trim(), site=document.getElementById('ns_site').value.trim(), tech=document.getElementById('ns_tech').value.trim(), cl=document.getElementById('ns_cluster').value.trim(), card=document.getElementById('ns_card').value.trim(), dg=document.getElementById('ns_dg').value; var out=document.getElementById('nsmsg'); if(!id||!site||!tech){ out.innerHTML='<div class="msg e">INDUS ID, Site Name aur Technician zaroori hai</div>'; return; } if(db.sites.some(function(s){ return String(s.indus).toLowerCase()===id.toLowerCase(); })){ out.innerHTML='<div class="msg e">Ye INDUS ID pehle se hai</div>'; return; } var s={indus:id,site:site,stock:'',card:'',cur:'',req:'ok',hrs:'',avg:'',tech:tech,cluster:cl,vals:{},x:{},xo:{},remark:'',master:{indus:id,site:site,tech:tech,cluster:cl,card:card,dg:dg},mo:{indus:id,site:site,tech:tech,cluster:cl,card:card,dg:dg}}; db.sites.push(s); if(db.masterIds&&db.masterIds.length) db.masterIds.push(id.toLowerCase()); ensureTechUsers(); save(); out.innerHTML='<div class="msg o">Site add ho gayi. Ab uski baaki detail Master table me bhar sakte ho.</div>'; render(); }
 
 var showTechPw=0;
 function techPwCard(){ if(!showTechPw) return ''; var who=(session&&session.tech)?'Technician: '+esc((db.techUsers[session.tech]||{}).name||''):('Card: '+esc(cardDisp(session?session.card:''))); return '<div class="card" style="max-width:none"><h2>🔑 Change Your Password</h2><div class="small">'+who+' - This password is only yours.</div><label>Current Password</label><input type="password" id="pw_old" placeholder="Current password"><label>New Password (min 3)</label><input type="password" id="pw_new" placeholder="New password"><label>Confirm New Password</label><input type="password" id="pw_new2" placeholder="Confirm new password"><div class="row" style="margin-top:10px"><button class="p" onclick="doTechPwChange()">Save New Password</button><button onclick="showTechPw=0;render()">Cancel</button></div><div id="pwmsg"></div></div>'; }
@@ -1202,8 +1203,8 @@ function viewerBody(){
   }).join('');
   return {html:body||'<tr><td colspan="7">No rows</td></tr>',n:rows.length,totalVar:totalVar,rows:rows};
 }
-var viewerTab='diesel';
-function viewerView(){ var _vs=false,_vm=false; db.sites.forEach(function(s){ if(techStockOf(s.tech||'Unknown')) _vs=true; if(techMasterOf(s.tech||'Unknown')) _vm=true; }); /* STOCK-OFF FIX: Viewer me Diesel tab tabhi jab kisi tech ka Stock ON ho, Master tab tabhi jab kisi ka Master ON ho — warna Stock OFF karke bhi sabka stock dikhta tha */ if(viewerTab==='diesel'&&!_vs) viewerTab=_vm?'master':'overview'; if(viewerTab==='master'&&!_vm) viewerTab='overview'; var tabs='<div class="tabs">'+(_vs?'<button class="'+(viewerTab==='diesel'?'on':'')+'" onclick="viewerTab=\'diesel\';render()">⛽ Diesel</button>':'')+(_vm?'<button class="'+(viewerTab==='master'?'on':'')+'" onclick="viewerTab=\'master\';render()">📋 Master Data</button>':'')+'<button class="'+(viewerTab==='overview'?'on':'')+'" onclick="viewerTab=\'overview\';render()">📊 Stock Overview</button></div>'; var who=session&&session.team?teamName(session.team):'Jitendra'; var head='<div class="row" style="margin-bottom:10px"><b>'+esc(who)+' (Team - View Only)</b><span style="flex:1"></span><button class="g" onclick="exportMasterXls()">📥 Export Full Data (Excel)</button><button class="d" onclick="logout()">Logout</button></div>'; var body=''; if(viewerTab==='diesel') body=techDieselView(); else if(viewerTab==='master') body=masterTechView(); else body=viewerOverview(); return head+tabs+body; }
+var viewerTab='dcem';
+function viewerView(){ if(viewerTab!=='master') viewerTab='dcem'; var tabs='<div class="tabs"><button class="'+(viewerTab==='dcem'?'on':'')+'" onclick="viewerTab=\'dcem\';render()">⚡ DCEM</button><button class="'+(viewerTab==='master'?'on':'')+'" onclick="viewerTab=\'master\';render()">📋 Master Data</button></div>'; var who=session&&session.team?teamName(session.team):'Jitendra'; var head='<div class="row" style="margin-bottom:10px"><b>'+esc(who)+' (Team - View Only)</b><span style="flex:1"></span><button class="g" onclick="exportMasterXls()">📥 Export Full Data (Excel)</button><button class="d" onclick="logout()">Logout</button></div>'; var body=(viewerTab==='master')?masterTechView():(window.dcemView?dcemView():''); return head+tabs+body; }
 function varianceDashboard(){
   var agg={};
   db.sites.forEach(function(s){ var k=String(s.tech||'Unknown').trim()||'Unknown'; if(!agg[k]) agg[k]={name:k, v:0, n:0}; agg[k].v+=varianceOf(s); agg[k].n+=1; });
@@ -1324,17 +1325,14 @@ function techViewTab(){
 function adminView(){
   function t(k,n){ return '<button class="'+(adminTab===k?'on':'')+'" onclick="adminTab='+qq(k)+';render()">'+n+'</button>'; }
   var body='';
-  if(adminTab==='data') body=dataTab();
-  if(adminTab==='upload') body=uploadTab();
+  if(adminTab==='dcem') body=(window.dcemView?dcemView():'');
   if(adminTab==='users') body=usersTab();
-  if(adminTab==='cols') body=colsTab();
-  if(adminTab==='techview') body=techViewTab();
   if(adminTab==='settings') body=settingsTab();
   if(adminTab==='master') body=masterTab();
   if(adminTab==='msgs') body=msgsTab();
   if(adminTab==='logins') body=loginReportTab();
-  return (adminTab==='master'?'':stockBanner())+'<div class="row" style="margin-bottom:10px"><b>ADMIN</b><span style="flex:1"></span><button class="d" onclick="logout()">Logout</button></div>'+
-    '<div class="tabs">'+t('data','Data')+t('upload','Stock Upload')+t('users','Fillers / Passwords')+t('cols','Columns & Rights')+t('techview','Technician View')+t('master','Master (Standard)')+t('settings','Settings')+t('msgs','Messages 💬')+t('logins','Login Report 📊')+'</div>'+body;
+  return '<div class="row" style="margin-bottom:10px"><b>ADMIN</b><span style="flex:1"></span><button class="d" onclick="logout()">Logout</button></div>'+
+    '<div class="tabs">'+t('dcem','⚡ DCEM')+t('master','📋 Master Data')+t('users','Users / Passwords')+t('settings','Settings')+t('msgs','Messages 💬')+t('logins','Login Report 📊')+'</div>'+body;
 }
 /* SEPARATE SUBMIT: filler submit sirf users[card].submitted, tech submit/lock sirf techSub — dono ka ek-dusre se koi link nahi */
 function isFillerSub(s){ return !!(db.users[s.card]&&db.users[s.card].submitted); }
@@ -1551,14 +1549,14 @@ function importCsv(){
 }
 
 /* ===== Master template / upload / export ===== */
-function tplSection(){ return '<h2 style="font-size:15px;margin:22px 0 8px">Master Upload (Standard) - Admin Only</h2><div class="msg i">1) Template download karo - isme <b>Standard Master ke saare columns</b> hain (EB + Diesel). 2) Excel me bharo. 3) Save As CSV karke yahan upload karo. <b>Admin ka upload hi standard hai</b> - usi se sabko dikhega. Nayi INDUS ID wali row apne aap <b>nayi site</b> ban jayegi.</div><div class="row"><button class="g" onclick="downloadTemplate()">⬇ Standard Master Template</button></div><div class="row" style="margin-top:10px"><input type="file" id="tf" accept=".csv" class="grow"><button class="p" onclick="importTemplate()">Upload Master CSV (Admin)</button></div><div id="tmsg"></div><div class="row" style="margin-top:14px"><button class="g" onclick="exportMasterXls()">⬇ Master Excel (tech changes yellow, khaali red)</button><button onclick="exportMasterCsv()">⬇ Master CSV (ek saath sab)</button></div>'; }
+function tplSection(){ return '<h2 style="font-size:15px;margin:22px 0 8px">Master Upload (Standard) - Admin Only</h2><div class="msg i">1) Template download karo - isme <b>Standard Master ke saare columns</b> hain. 2) Excel me bharo. 3) Save As CSV karke yahan upload karo. <b>Admin ka upload hi standard hai</b>. Nayi INDUS ID wali row apne aap <b>nayi site</b> ban jayegi. <b>Tech Name</b> column ke hisaab se har site apne Technician ke <b>DCEM</b> me apne aap allot ho jayegi (3000+ sites bhi chalengi).</div><div class="row"><button class="g" onclick="downloadTemplate()">⬇ Standard Master Template</button></div><div class="row" style="margin-top:10px"><input type="file" id="tf" accept=".csv" class="grow"><button class="p" onclick="importTemplate()">Upload Master CSV (Admin)</button></div><div class="row" style="margin-top:8px"><label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="mrep" style="width:auto"> Purani Master list hatao - sirf is file ki sites rakho (tick nahi to purani sites rehti hain, nayi judti hain)</label></div><div id="tmsg"></div><div class="row" style="margin-top:14px"><button class="g" onclick="exportMasterXls()">⬇ Master Excel (tech changes yellow, khaali red)</button><button onclick="exportMasterCsv()">⬇ Master CSV (ek saath sab)</button></div>'; }
 
 function csvQ(v){ return '"'+String(v==null?'':v).replace(/"/g,'""')+'"'; }
 function dlFile(name,text,type){ var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type:type})); a.download=name; a.click(); }
 function nh(h){ return String(h==null?'':h).toLowerCase().replace(/[^a-z0-9]/g,''); }
 function downloadTemplate(){ var head=MASTER_COLS.map(function(c){return c.label;}); var lines=[head.map(csvQ).join(',')]; db.sites.filter(inMasterSet).forEach(function(s){ lines.push(MASTER_COLS.map(function(c){return mVal(s,c.key);}).map(csvQ).join(',')); }); dlFile('Standard_Master_Template.csv',BOM+lines.join(CR+LF),'text/csv;charset=utf-8'); }
 
-function importTemplate(){ var f=document.getElementById('tf').files[0], out=document.getElementById('tmsg'); if(!f){ out.innerHTML='<div class="msg e">File chuno</div>'; return; } var rd=new FileReader(); rd.onload=function(){ var rows=parseCsv(rd.result); if(!rows.length){ out.innerHTML='<div class="msg e">File khaali hai</div>'; return; } var hr=null; while(rows.length){ var cand=rows.shift(); var isHead=false; cand.forEach(function(h){ if(nh(h)==='indusid') isHead=true; }); if(isHead){ hr=cand; break; } } if(!hr){ out.innerHTML='<div class="msg e">INDUS ID column chahiye</div>'; return; } hr=hr.map(function(h,i){ var m=String(hr[i+1]||'').match(/\(([^)]*)\)/); return (nh(h).indexOf('meternoinbill')===0&&m)?'Meter No. in bill ('+m[1]+')':h; }); var ALIAS={address:'siteaddress',cluster:'clusterbillingmaster',aom_location:'aomlocation',ome_name:'omenameerp',xcoord:'xcoordinate',ycoord:'ycoordinate',operator:'operatoropco',tenants:'nooftenants',site_type:'sitetypeidod',urban_rural:'urbanrural',chronic:'chronicnonchronic',tech:'technicianname',tech_mobile:'technicianmobile',fse:'fsename',supervisor:'supervisornamenumber',aom_contact:'aomcontactno',eb_status:'ebstatusebnoneb',eb_meter_type:'ebmetertypeprepaidpostpaidsubmeter',eb_fault:'ebmeterfaultyn',eb_fault_date:'ebmeterfaultdatemonth',eb_theft:'ebtheftonsiteyn',eb_theft_by:'ebtheftbyownerneighbour',eb_super_tf:'ebmeterinsupertransformeryn',connection:'siteconnection1p3p',sanction_load:'ebsanctionloadkw',eb_avail:'ebavailabilityhrs',tf_capacity:'transformercapacity',feeder11:'11kvfeedernamegss',feeder33:'33kvfeedernameaen',feeder220:'220kvfeedername',aro_no:'arocontactno',jen_no:'jencontactno',aen_no:'aencontactno',xen_no:'xencontactno',se_no:'secontactno',dg_cap_a:'dgcapacityakva',dg_tank_a:'dgtankcapacityaltrs',dg_cap_b:'dgcapacitybkva',dg_tank_b:'dgtankcapacitybltrs',bb_a:'batterybankcapacitya',bb_b:'batterybankcapacityb',filler:'fillerownername',fleet_short:'fleetcardshortcode',card:'newcard',card_vehicle:'cardvehicleno'}; var map={}; hr.forEach(function(h,i){ var n=nh(h); MASTER_COLS.forEach(function(c){ if(nh(c.label)===n||ALIAS[c.key]===n) map[c.key]=i; }); }); if(map.indus==null){ out.innerHTML='<div class="msg e">INDUS ID column chahiye</div>'; return; } var upd=0, added=0, _mIds=[]; rows.forEach(function(r){ var id=String(r[map.indus]||'').trim(); if(!id) return; var s=db.sites.filter(function(x){ return String(x.indus).trim().toLowerCase()===id.toLowerCase(); })[0]; if(!s){ s={indus:id,site:'',stock:'',card:'',cur:'',req:'ok',hrs:'',avg:'',tech:'',cluster:'',vals:{},x:{},xo:{},remark:'',master:{},mo:{}}; db.sites.push(s); added++; } _mIds.push(id.toLowerCase()); s.master=s.master||{}; s.mo=s.mo||{}; /* SEPARATE: Master upload sirf master/mo + identity (site/tech/cluster/card) badlega — stock fields (stock/cur/req/hrs/avg/vals) ko haath NAHI */ MASTER_COLS.forEach(function(c){ if(map[c.key]==null) return; var v=String(r[map[c.key]]==null?'':r[map[c.key]]).trim(); if(/^\d+(\.\d+)?E\+\d+$/i.test(v)) return; s.master[c.key]=v; s.mo[c.key]=v; }); upd++; }); db.masterIds=_mIds; ensureTechUsers(); save(); out.innerHTML='<div class="msg o">'+upd+' rows update, '+added+' nayi sites add hui. Ab Master wali sites: <b>'+_mIds.length+'</b>. Ye ab standard hai - sabko yahi dikhega. Stock ko chhua nahi gaya.</div>'; }; rd.readAsText(f,'UTF-8'); }
+function importTemplate(){ var f=document.getElementById('tf').files[0], out=document.getElementById('tmsg'); if(!f){ out.innerHTML='<div class="msg e">File chuno</div>'; return; } var rd=new FileReader(); rd.onload=function(){ var rows=parseCsv(rd.result); if(!rows.length){ out.innerHTML='<div class="msg e">File khaali hai</div>'; return; } var hr=null; while(rows.length){ var cand=rows.shift(); var isHead=false; cand.forEach(function(h){ if(nh(h)==='indusid') isHead=true; }); if(isHead){ hr=cand; break; } } if(!hr){ out.innerHTML='<div class="msg e">INDUS ID column chahiye</div>'; return; } hr=hr.map(function(h,i){ var m=String(hr[i+1]||'').match(/\(([^)]*)\)/); return (nh(h).indexOf('meternoinbill')===0&&m)?'Meter No. in bill ('+m[1]+')':h; }); var ALIAS={address:'siteaddress',cluster:'clusterbillingmaster',aom_location:'aomlocation',ome_name:'omenameerp',xcoord:'xcoordinate',ycoord:'ycoordinate',operator:'operatoropco',tenants:'nooftenants',site_type:'sitetypeidod',urban_rural:'urbanrural',chronic:'chronicnonchronic',tech:'technicianname',tech_mobile:'technicianmobile',fse:'fsename',supervisor:'supervisornamenumber',aom_contact:'aomcontactno',eb_status:'ebstatusebnoneb',eb_meter_type:'ebmetertypeprepaidpostpaidsubmeter',eb_fault:'ebmeterfaultyn',eb_fault_date:'ebmeterfaultdatemonth',eb_theft:'ebtheftonsiteyn',eb_theft_by:'ebtheftbyownerneighbour',eb_super_tf:'ebmeterinsupertransformeryn',connection:'siteconnection1p3p',sanction_load:'ebsanctionloadkw',eb_avail:'ebavailabilityhrs',tf_capacity:'transformercapacity',feeder11:'11kvfeedernamegss',feeder33:'33kvfeedernameaen',feeder220:'220kvfeedername',aro_no:'arocontactno',jen_no:'jencontactno',aen_no:'aencontactno',xen_no:'xencontactno',se_no:'secontactno',dg_cap_a:'dgcapacityakva',dg_tank_a:'dgtankcapacityaltrs',dg_cap_b:'dgcapacitybkva',dg_tank_b:'dgtankcapacitybltrs',bb_a:'batterybankcapacitya',bb_b:'batterybankcapacityb',filler:'fillerownername',fleet_short:'fleetcardshortcode',card:'newcard',card_vehicle:'cardvehicleno'}; var map={}; hr.forEach(function(h,i){ var n=nh(h); MASTER_COLS.forEach(function(c){ if(nh(c.label)===n||ALIAS[c.key]===n) map[c.key]=i; }); }); if(map.indus==null){ out.innerHTML='<div class="msg e">INDUS ID column chahiye</div>'; return; } var upd=0, added=0, _mIds=[], _prevIds=((db.masterIds&&db.masterIds.length)?db.masterIds.slice():db.sites.filter(inMasterSet).map(function(x){ return String(x.indus==null?'':x.indus).trim().toLowerCase(); })); rows.forEach(function(r){ var id=String(r[map.indus]||'').trim(); if(!id) return; var s=db.sites.filter(function(x){ return String(x.indus).trim().toLowerCase()===id.toLowerCase(); })[0]; if(!s){ s={indus:id,site:'',stock:'',card:'',cur:'',req:'ok',hrs:'',avg:'',tech:'',cluster:'',vals:{},x:{},xo:{},remark:'',master:{},mo:{}}; db.sites.push(s); added++; } _mIds.push(id.toLowerCase()); s.master=s.master||{}; s.mo=s.mo||{}; /* SEPARATE: Master upload sirf master/mo + identity (site/tech/cluster/card) badlega — stock fields (stock/cur/req/hrs/avg/vals) ko haath NAHI */ MASTER_COLS.forEach(function(c){ if(map[c.key]==null) return; var v=String(r[map[c.key]]==null?'':r[map[c.key]]).trim(); if(/^\d+(\.\d+)?E\+\d+$/i.test(v)) return; s.master[c.key]=v; s.mo[c.key]=v; }); syncIdentity(s); upd++; }); var _rp=document.getElementById('mrep'); if(_rp&&_rp.checked){ db.masterIds=_mIds; } else { var _u={}; _prevIds.concat(_mIds).forEach(function(k){ _u[k]=1; }); db.masterIds=Object.keys(_u); } ensureTechUsers(); save(); var _un=db.sites.filter(function(x){ return inMasterSet(x)&&!String(x.tech||'').trim(); }).length; out.innerHTML='<div class="msg o">'+upd+' rows update, '+added+' nayi sites add hui. Ab Master wali sites: <b>'+db.masterIds.length+'</b> - sab apne Tech ke DCEM me allot ho gayi.</div>'+(_un?'<div class="msg e"><b>'+_un+' sites</b> ka Tech Name khali hai - unhe allot karne ke liye Master me Tech Name bharo.</div>':''); }; rd.readAsText(f,'UTF-8'); }
 function changedList(s){ var o=[]; db.cols.forEach(function(c){ if(xChanged(s,c.key)) o.push(c.label+': '+s.xo[c.key]+' → '+((s.x&&s.x[c.key])||'')); }); return o.join('; '); }
 function masterData(){ var head=MASTER_COLS.map(function(c){return c.label;}).concat(['Tech-Changed Fields']); var rows=db.sites.filter(inMasterSet).map(function(s){ var r=MASTER_COLS.map(function(c){return mVal(s,c.key);}); var ch=MASTER_COLS.filter(function(c){return mChanged(s,c.key);}).map(function(c){return c.label;}).join('; '); r.push(ch); var hl={}; MASTER_COLS.forEach(function(c,j){ if(mChanged(s,c.key)) hl[j]=1; if(mIsEmpty(s,c.key)) hl[j]=2; }); return {r:r,hl:hl}; }); return {head:head,rows:rows}; }
 
@@ -1574,24 +1572,9 @@ function addTeamUser(){ var nm=document.getElementById('tm_name').value.trim(), 
 function setTeamUser(un,field,val){ (db.teamUsers||[]).forEach(function(x){ if(x.username===un) x[field]=val; }); save(); }
 function delTeamUser(un){ if(!confirm('Is team member ko delete karna hai?')) return; db.teamUsers=(db.teamUsers||[]).filter(function(x){ return x.username!==un; }); save(); render(); }
 function usersTab(){
-  var seen={}, cards=[];
-  db.sites.forEach(function(s){ if(s.card&&inStockSet(s)&&!seen[s.card]){ seen[s.card]=1; cards.push(s.card); } });
-  var rows=cards.map(function(c){
-    var u=db.users[c]||{};
-    var tech=''; for(var i=0;i<db.sites.length;i++){ if(db.sites[i].card===c){ tech=db.sites[i].tech; break; } }
-    return '<tr><td data-label="Show"><input type="checkbox" '+(cardVisOf(c)?'checked':'')+' onchange="setCardVis('+qq(esc(c))+',this.checked)"></td><td data-label="Card No">'+esc(c)+'</td><td data-label="Tech">'+esc(tech)+'</td>'+
-      '<td data-label="Password"><input value="'+esc(u.password||'')+'" onchange="setPw('+qq(esc(c))+',this.value)"></td>'+
-      '<td data-label="Submitted">'+(u.submitted?'<span class="badge ok">Yes</span>':'<span class="badge">No</span>')+'</td>'+
-      '<td data-label="Action"><div class="row"><button onclick="resetPw('+qq(esc(c))+')">Reset to last4</button>'+
-      '<button onclick="toggleLock('+qq(esc(c))+')">'+(u.submitted?'Unlock':'Lock')+'</button></div></td></tr>';
-  }).join('');
   var vp2=(db.viewer&&db.viewer.password)||'Jitendra@123';
   var vu=(db.viewer&&db.viewer.username)||'JITENDRA';
-  return '<div class="msg i">Password and submitted lock can be managed here. "Show" tick = us card ka FILLER ko data dikhega. Ye bilkul ALAG right hai — Technician View me tech ko hide karne se ispe koi asar NAHI padega, aur filler ke submit/lock se technician ke view pe koi asar NAHI padega.</div>'+
-    '<div class="row" style="margin-bottom:8px"><button class="g" onclick="setAllCardVis(1)">✅ Select All</button><button class="d" onclick="setAllCardVis(0)">🚫 Unselect All</button></div>'+
-    '<div class="tw"><table><thead class="nofilter"><tr><th>Show</th><th>Card No</th><th>Tech</th><th>Password (admin set)</th><th>Submitted</th><th></th></tr></thead><tbody>'+
-    (rows||'<tr><td colspan="6">No filler</td></tr>')+'</tbody></table></div>'+
-    '<h2 style="font-size:15px;margin:22px 0 8px">View Only Login - Single Login (Technician / Viewer)</h2>'+
+  return '<h2 style="font-size:15px;margin:6px 0 8px">View Only Login - Single Login (Jitendra / Viewer)</h2>'+
     '<div class="msg i">View wale ke liye sirf ek hi login hai. Yahan se uska username / password badal ya reset kar sakte hain.</div>'+
     '<div class="tw"><table><thead class="nofilter"><tr><th>Username</th><th>Password</th><th></th></tr></thead><tbody>'+
     '<tr><td data-label="Username">'+esc(vu)+' <span class="badge ok">View Only</span></td>'+
@@ -1710,7 +1693,7 @@ function renderInner(err){
   if(session.role==='admin'){ app.innerHTML=adminView(); return; }
   if(session.role==='viewer'){ app.innerHTML=viewerView(); return; }
   if(session.role==='tech'){ app.innerHTML=techView(); return; }
-  app.innerHTML=fillerView(session.card);
+  session=null; try{ store.del(SKEY); }catch(e){} app.innerHTML=loginView();
 }
 function render(err){ try{ renderInner(err); }catch(e){ try{ var app=document.getElementById('app'); if(app) app.innerHTML='<div class=\'msg\'>Kuch gadbad ho gayi - page ko reload karo.<br><small>'+String(e&&e.message||e).replace(/</g,'&lt;')+'</small><br><br><button class=\'p\' onclick=\'location.reload()\'>Reload</button></div>'; }catch(e2){} } }
 document.addEventListener('keydown',function(e){
@@ -1777,26 +1760,321 @@ try{ render(); }catch(e){
 </style>
 
 <script>
-/* ===== DC LOAD COLLECT (Cost Opt. hataya gaya, baaki file same) ===== */
+/* ===== DCEM (DC Load) v3 =====
+   - Master Data ki saari sites apne Tech ke DCEM me allot (Tech Name column ke hisaab se).
+   - Jo site abhi bhari nahi: Site ID RED BLINK + "Submit Pending".
+   - DC entries main db se ALAG store hoti hain (IndexedDB + Firebase /dcx, har entry ki apni key):
+     admin save / reset / dusre tech ke save se kabhi overwrite ya gayab nahi hongi. Sirf Admin delete kare tabhi hategi.
+   - Channel wise photo (camera / upload), filters, Excel + Photos ZIP (SiteID_SMPS1_CH1.jpg naam se). */
 (function(){
-  var dcMode=false, dcSite='', dcTotal='', dcSmps='', dcTotal2='', dcDbl=[false,false], dcCh=dcBlank(), dcQ='', dcMsg='';
+  var dcSub='sites', dcSite='', dcSiteQ='', dcTotal='', dcSmps='', dcTotal2='', dcDbl=[false,false], dcCh=dcBlank(), dcPh={}, dcMsg='', dcBusy='', dcLim=100, dcPicking=false;
+  var F={q:'',cluster:'',tech:'',status:'',from:'',to:''}, SEL={};
   var OPCOS=['Airtel','Jio','VIL','BSNL','MUX','Other','Airtel+VIL'];
+  var LE='VR_DCX_E', LD='VR_DCX_D';
+  var DBU=String(DB_URL||'').replace(/\/$/,'')+'/dcx';
   function dcBlank(){ var a=[]; for(var i=0;i<8;i++) a.push({op:'',amp:''}); return a; } /* 0-3 = SMPS 1, 4-7 = SMPS 2 */
-  function dcSites(){
-    var arr=(db.sites||[]).slice();
-    if(session && session.role==='tech' && session.tech){ arr=arr.filter(function(s){ return nkey(s.tech)===session.tech; }); }
-    arr.sort(function(a,b){ return String(a.indus||'').localeCompare(String(b.indus||''),undefined,{numeric:true}); });
-    return arr;
+  function jget(k,def){ try{ var v=JSON.parse(store.get(k)); return (v&&typeof v==='object')?v:def; }catch(e){ return def; } }
+  var E={}, D={}, syncState='', hydrated=false, dirty=true, lastMeta=null;
+
+  /* ---------- local storage: IndexedDB (bada quota) ---------- */
+  var memP={}, idbOK=false;
+  var idbP=new Promise(function(res){ try{ var q=indexedDB.open('vrdcx',1); q.onupgradeneeded=function(){ q.result.createObjectStore('p'); }; q.onsuccess=function(){ idbOK=true; res(q.result); }; q.onerror=function(){ res(null); }; q.onblocked=function(){ res(null); }; }catch(e){ res(null); } });
+  function rawGet(key){ return idbP.then(function(d){ if(!d) return null; return new Promise(function(res){ try{ var r=d.transaction('p').objectStore('p').get(key); r.onsuccess=function(){ res(r.result||null); }; r.onerror=function(){ res(null); }; }catch(e){ res(null); } }); }); }
+  function pGet(key){ if(memP[key]) return Promise.resolve(memP[key]); return rawGet(key); }
+  function pPut(key,v){ memP[key]=v; return idbP.then(function(d){ if(!d) return; return new Promise(function(res){ try{ var t=d.transaction('p','readwrite'); t.objectStore('p').put(v,key); t.oncomplete=res; t.onerror=res; t.onabort=res; }catch(e){ res(); } }); }); }
+  function pDel(key){ delete memP[key]; return idbP.then(function(d){ if(!d) return; return new Promise(function(res){ try{ var t=d.transaction('p','readwrite'); t.objectStore('p').delete(key); t.oncomplete=res; t.onerror=res; }catch(e){ res(); } }); }); }
+  function persist(){
+    return idbP.then(function(d){
+      if(!d){ store.set(LE,JSON.stringify(E)); store.set(LD,JSON.stringify(D)); return; }
+      return new Promise(function(res){ try{ var t=d.transaction('p','readwrite'), os=t.objectStore('p'); os.put(JSON.parse(JSON.stringify(E)),'__E'); os.put(JSON.parse(JSON.stringify(D)),'__D'); t.oncomplete=res; t.onerror=res; t.onabort=res; }catch(e){ try{ store.set(LE,JSON.stringify(E)); }catch(x){} res(); } });
+    });
   }
-  function dcSiteName(){ var s=dcSites().filter(function(x){ return String(x.indus)===String(dcSite); })[0]; return s?s.site:''; }
-  function dcSave(){
-    if(!db.dcLoad) db.dcLoad=[];
-    try{ store.set(KEY, JSON.stringify(db)); }catch(e){}
-    try{ remotePut('dcLoad', db.dcLoad); }catch(e){}
-    try{ touchMeta(); }catch(e){}
+
+  /* ---------- Firebase (/dcx, main /db se bahar) ---------- */
+  function rget(p){ return fetch(DBU+p+'.json').then(function(r){ if(!r.ok) throw new Error('x'); return r.json(); }); }
+  function rput(p,v){ return fetch(DBU+p+'.json',{method:'PUT',body:JSON.stringify(v)}).then(function(r){ if(!r.ok) throw new Error('x'); return r; }); }
+  function rdel(p){ return fetch(DBU+p+'.json',{method:'DELETE'}).then(function(r){ if(!r.ok) throw new Error('x'); return r; }); }
+  function dcPush(id){
+    var e=E[id]; if(!e) return Promise.resolve();
+    return Promise.all(Object.keys(e.ph||{}).map(function(s){ return pGet(id+'|'+s).then(function(v){ if(v) return rput('/p/'+id+'/'+s,v); }); }))
+      .then(function(){ return rput('/e/'+id,e); });
   }
-  function dcReset(){ dcSite=''; dcTotal=''; dcSmps=''; dcTotal2=''; dcDbl=[false,false]; dcCh=dcBlank(); dcMsg=''; }
+  var syncing=false;
+  function dcSync(force){
+    if(!hydrated||!DB_URL||syncing) return Promise.resolve();
+    syncing=true;
+    return rget('/meta').then(function(m){
+      var ts=m&&m.ts;
+      if(!force&&!dirty&&ts&&ts===lastMeta){ syncState='ok'; return; }
+      return Promise.all([rget('/e'),rget('/d')]).then(function(a){
+        var RE=a[0]||{}, RD=a[1]||{}, jobs=[], changed=false;
+        Object.keys(RD).forEach(function(id){ if(!D[id]){ D[id]=1; changed=true; } });
+        Object.keys(D).forEach(function(id){
+          if(!RD[id]) jobs.push(rput('/d/'+id,1));
+          if(E[id]){ Object.keys(E[id].ph||{}).forEach(function(s){ pDel(id+'|'+s); }); delete E[id]; changed=true; }
+          if(RE[id]){ jobs.push(rdel('/e/'+id)); jobs.push(rdel('/p/'+id)); }
+        });
+        Object.keys(RE).forEach(function(id){ if(!D[id]&&!E[id]&&RE[id]&&RE[id].id){ E[id]=RE[id]; changed=true; } });
+        Object.keys(E).forEach(function(id){ if(!RE[id]) jobs.push(dcPush(id)); });
+        return Promise.all(jobs).then(function(){ if(jobs.length) return rput('/meta',{ts:Date.now()}); }).then(function(){ lastMeta=ts; dirty=false; syncState='ok'; return persist(); }).then(function(){ if(changed) dcRefreshLists(); });
+      });
+    }).catch(function(){ syncState='off'; }).then(function(){ syncing=false; dcPaintAct(); });
+  }
+  function dcMigrate(){ /* purani db.dcLoad entries bhi safe store me aa jayein */
+    var ch=false; (db.dcLoad||[]).forEach(function(r){ if(r&&r.id&&!E[r.id]&&!D[r.id]){ E[r.id]=r; ch=true; } });
+    if(ch){ dirty=true; persist(); }
+  }
+  idbP.then(function(d){
+    if(!d){ E=jget(LE,{}); D=jget(LD,{}); return; }
+    return rawGet('__E').then(function(e){ if(e) Object.keys(e).forEach(function(k){ E[k]=e[k]; }); return rawGet('__D'); }).then(function(dd){ if(dd) Object.keys(dd).forEach(function(k){ D[k]=1; }); });
+  }).then(function(){
+    Object.keys(D).forEach(function(id){ delete E[id]; });
+    hydrated=true; dcMigrate(); dirty=true; persist(); dcSync(true);
+    try{ if(session) render(); }catch(e){}
+  });
+  setInterval(function(){ if(!document.hidden&&hydrated){ dcMigrate(); dcSync(); } },15000);
+  window.addEventListener('online',function(){ dcSync(true); });
+
+  /* ---------- helpers ---------- */
+  var SMk=null, SMn=-1, SMc={};
+  function siteObj(id){ if(SMk!==db.sites||SMn!==db.sites.length){ SMk=db.sites; SMn=db.sites.length; SMc={}; db.sites.forEach(function(s){ SMc[String(s.indus)]=s; }); } return SMc[String(id)]; }
+  function mSites(){ return db.sites.filter(inMasterSet); }
+  function sName(s){ return String(mVal(s,'site')||s.site||'').trim(); }
+  function sTech(s){ return String(mVal(s,'tech')||s.tech||'').trim(); }
+  function sCluster(s){ return String(mVal(s,'cluster')||s.cluster||'').trim(); }
+  function scopeSites(){ var a=mSites(); if(session&&session.role==='tech'&&session.tech) a=a.filter(function(s){ return nkey(sTech(s))===session.tech; }); return a; }
+  function clusterOf(r){ if(r.cluster) return r.cluster; var s=siteObj(r.site); return s?sCluster(s):''; }
+  function pad(n){ return (n<10?'0':'')+n; }
+  function ymd(ts){ var d=new Date(ts); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+  function stampOf(ts){ var d=new Date(ts); return ymd(ts).replace(/-/g,'')+'_'+pad(d.getHours())+pad(d.getMinutes()); }
+  function dcStamp(){ return ymd(Date.now()); }
+  function safe(s){ return String(s==null?'':s).replace(/[^A-Za-z0-9._-]+/g,'_').replace(/^_+|_+$/g,''); }
+  function slotOf(i){ return 's'+(i<4?1:2)+'c'+(i%4+1); }
+  function isAdmin(){ return !!(session&&session.role==='admin'); }
+  function canEdit(){ return !!(session&&(session.role==='tech'||session.role==='admin')); }
+  function uniq(a){ return a.filter(function(x,i){ return x&&a.indexOf(x)===i; }).sort(); }
+  function R(){ dcPicking=false; _r0(); }
+  function dcReset(){ dcSite=''; dcSiteQ=''; dcTotal=''; dcSmps=''; dcTotal2=''; dcDbl=[false,false]; dcCh=dcBlank(); dcPh={}; }
+  function dcParts(r){ /* purani entries = 1 SMPS */
+    var p=[{n:1, total:r.total1||r.total, dbl:r.dbl1, ch:r.ch||[]}];
+    if(Number(r.smps)===2) p.push({n:2, total:r.total2, dbl:r.dbl2, ch:r.ch2||[]});
+    return p;
+  }
+  function dcAmp(ch){ var s=(ch||[]).reduce(function(a,c){ return a+((c&&c.op&&parseFloat(c.amp))||0); },0); return Math.round(s*100)/100; }
+  function dcLoadOf(r){ return Math.round(dcParts(r).reduce(function(a,x){ return a+dcAmp(x.ch); },0)*100)/100; }
+  function dcCompress(file){
+    return new Promise(function(res,rej){
+      var fr=new FileReader();
+      fr.onload=function(){ var im=new Image(); im.onload=function(){ var M=1280,k=Math.min(1,M/Math.max(im.width,im.height)); var c=document.createElement('canvas'); c.width=Math.round(im.width*k); c.height=Math.round(im.height*k); c.getContext('2d').drawImage(im,0,0,c.width,c.height); res(c.toDataURL('image/jpeg',0.72)); }; im.onerror=rej; im.src=fr.result; };
+      fr.onerror=rej; fr.readAsDataURL(file);
+    });
+  }
+  function dcPhoto(id,slot){
+    return pGet(id+'|'+slot).then(function(v){
+      if(v) return v;
+      return rget('/p/'+id+'/'+slot).then(function(r){ if(r) pPut(id+'|'+slot,r); return r||null; }).catch(function(){ return null; });
+    });
+  }
+  function dcFileName(r,slot,used){
+    var m=/^s(\d)c(\d)$/.exec(slot), base=safe(r.site)+'_SMPS'+m[1]+'_CH'+m[2], n=base;
+    if(used[n.toLowerCase()]){ n=base+'_'+stampOf(r.at); var k=2; while(used[n.toLowerCase()]){ n=base+'_'+stampOf(r.at)+'_'+(k++); } }
+    used[n.toLowerCase()]=1; return n+'.jpg';
+  }
+  function dcNames(list){ var names={}, used={}; list.forEach(function(r){ Object.keys(r.ph||{}).sort().forEach(function(s){ names[r.id+'|'+s]=dcFileName(r,s,used); }); }); return names; }
+
+  /* ---------- SITES STATUS (allotted sites, pending / submitted) ---------- */
+  function idxOf(){ var m={}; Object.keys(E).forEach(function(k){ var r=E[k], c=m[r.site]; if(!c) m[r.site]={n:1,last:r}; else { c.n++; if((r.at||0)>(c.last.at||0)) c.last=r; } }); return m; }
+  function numCmp(a,b){ return String(a).localeCompare(String(b),undefined,{numeric:true}); }
+  function siteFilterBase(){
+    var q=F.q.trim().toLowerCase();
+    return scopeSites().filter(function(s){
+      if(F.cluster&&sCluster(s)!==F.cluster) return false;
+      if(F.tech&&sTech(s)!==F.tech) return false;
+      if(q&&(String(s.indus)+' '+sName(s)+' '+sTech(s)+' '+sCluster(s)).toLowerCase().indexOf(q)<0) return false;
+      return true;
+    });
+  }
+  function statusRows(){
+    var idx=idxOf(), base=siteFilterBase(), done=0;
+    base.forEach(function(s){ if(idx[String(s.indus)]) done++; });
+    var rows=base.filter(function(s){ var d=!!idx[String(s.indus)]; return !F.status||(F.status==='done'?d:!d); });
+    rows.sort(function(a,b){ var da=idx[String(a.indus)]?1:0, db_=idx[String(b.indus)]?1:0; return (da-db_)||numCmp(a.indus,b.indus); });
+    return {rows:rows,idx:idx,total:base.length,done:done};
+  }
+  function summaryHtml(o){
+    var pend=o.total-o.done, pc=o.total?Math.round(o.done*100/o.total):0;
+    var h='<div class="grid3" style="margin-bottom:10px"><div class="card" style="max-width:none;margin:0;padding:10px;text-align:center"><div class="small">Total Sites (allot)</div><div style="font-size:26px;font-weight:800">'+o.total+'</div></div>'
+      +'<div class="card" style="max-width:none;margin:0;padding:10px;text-align:center"><div class="small">✅ Submitted</div><div style="font-size:26px;font-weight:800;color:#0b6b32">'+o.done+'</div></div>'
+      +'<div class="card" style="max-width:none;margin:0;padding:10px;text-align:center"><div class="small">🔴 Submit Pending</div><div style="font-size:26px;font-weight:800;color:#c00">'+pend+'</div></div></div>'
+      +'<div style="background:#e5e7eb;border-radius:8px;height:12px;overflow:hidden;margin-bottom:12px"><div style="background:#16a34a;height:12px;width:'+pc+'%"></div></div><div class="small" style="margin:-8px 0 10px">'+pc+'% complete</div>';
+    if(!(session&&session.role==='tech')){
+      var by={}, idx=o.idx;
+      scopeSites().forEach(function(s){ if(F.cluster&&sCluster(s)!==F.cluster) return; var t=sTech(s)||'(Tech allot nahi)'; var x=by[t]||(by[t]={n:0,d:0}); x.n++; if(idx[String(s.indus)]) x.d++; });
+      var names=Object.keys(by).sort();
+      h+='<details style="margin-bottom:10px"><summary style="cursor:pointer;font-weight:700">👷 Tech wise progress ('+names.length+' tech)</summary><div class="tw" style="margin-top:6px"><table><thead class="nofilter"><tr><th>Tech</th><th>Sites</th><th>Submitted</th><th>Pending</th><th>%</th><th></th></tr></thead><tbody>'
+        +names.map(function(t){ var x=by[t]; return '<tr><td data-label="Tech">'+esc(t)+'</td><td data-label="Sites">'+x.n+'</td><td data-label="Submitted">'+x.d+'</td><td data-label="Pending"><b style="color:'+(x.n-x.d?'#c00':'#0b6b32')+'">'+(x.n-x.d)+'</b></td><td data-label="%">'+Math.round(x.d*100/x.n)+'%</td><td><button style="min-height:30px;padding:2px 8px" onclick="window.DCTECH(\''+encodeURIComponent(t)+'\')">Dekho</button></td></tr>'; }).join('')
+        +'</tbody></table></div></details>';
+    }
+    return h;
+  }
+  function siteRowHtml(s,idx){
+    var id=String(s.indus), c=idx[id], ed=canEdit(), enc=encodeURIComponent(id);
+    var idCell=c?'<b>'+esc(id)+'</b>':(ed?'<a href="#" class="dc-blink" onclick="window.DCFILL(\''+enc+'\');return false">'+esc(id)+'</a>':'<span class="dc-blink">'+esc(id)+'</span>');
+    var st=c?'<span class="badge ok">✅ Submitted'+(c.n>1?' ('+c.n+')':'')+'</span>':'<span class="badge no">🔴 Submit Pending</span>';
+    return '<tr><td data-label="Site ID">'+idCell+'</td><td data-label="Site Name">'+esc(sName(s))+'</td><td data-label="Cluster">'+esc(sCluster(s))+'</td><td data-label="Tech">'+esc(sTech(s))+'</td><td data-label="Status">'+st+'</td>'
+      +'<td data-label="Last Submit">'+(c?fmtDate(c.last.at):'-')+'</td><td data-label="DC Load">'+(c?'<b>'+dcLoadOf(c.last)+' A</b>':'-')+'</td>'
+      +(ed?'<td data-label="Action"><button class="'+(c?'':'g')+'" style="min-height:32px;padding:3px 10px" onclick="window.DCFILL(\''+enc+'\')">'+(c?'➕ Nayi entry':'✍ Bharo')+'</button></td>':'')+'</tr>';
+  }
+  function sitesListHtml(o){
+    if(!o.total) return '<div class="msg i">'+((session&&session.role==='tech')?'Aapko abhi koi site allot nahi hai (Master Data me Tech Name ke hisaab se allot hoti hain).':'Master Data me abhi koi site nahi hai. Admin: Master Data tab se upload karo.')+'</div>';
+    if(!o.rows.length) return '<div class="msg i">Is filter me koi site nahi mili.</div>';
+    var ed=canEdit(), shown=o.rows.slice(0,dcLim);
+    return '<div class="small" style="margin-bottom:6px">'+shown.length+' / '+o.rows.length+' sites dikh rahi hain</div><div class="tw" style="overflow:auto"><table><thead class="nofilter"><tr><th>Site ID</th><th>Site Name</th><th>Cluster</th><th>Tech</th><th>Status</th><th>Last Submit</th><th>DC Load</th>'+(ed?'<th></th>':'')+'</tr></thead><tbody>'+shown.map(function(s){ return siteRowHtml(s,o.idx); }).join('')+'</tbody></table></div>'
+      +(o.rows.length>dcLim?'<div class="row" style="margin-top:10px"><button class="p" onclick="window.DCMORE()">⬇ Aur dikhao (+100)</button></div>':'');
+  }
+  function statusXls(){
+    var o=statusRows(); if(!o.rows.length){ alert('Export ke liye koi site nahi hai'); return; }
+    if(!window.XLSX){ alert('Excel library load nahi hui - internet check karo'); return; }
+    var rows=[['Site ID','Site Name','Cluster','Tech','Status','Entries','Last Submit','Total DC Load (A)']];
+    o.rows.forEach(function(s){ var c=o.idx[String(s.indus)]; rows.push([s.indus,sName(s),sCluster(s),sTech(s),c?'Submitted':'Submit Pending',c?c.n:0,c?new Date(c.last.at).toLocaleString('en-IN'):'',c?dcLoadOf(c.last):'']); });
+    var ws=XLSX.utils.aoa_to_sheet(rows), wb=XLSX.utils.book_new(); ws['!cols']=rows[0].map(function(){ return {wch:18}; });
+    XLSX.utils.book_append_sheet(wb,ws,'DCEM Status'); XLSX.writeFile(wb,'DCEM-Status-'+dcStamp()+'.xlsx');
+  }
+
+  /* ---------- ENTRIES list / filters ---------- */
+  function dcBase(){
+    var list=Object.keys(E).map(function(k){ return E[k]; });
+    if(session&&session.role==='tech'&&session.tech){
+      var myName=((db.techUsers[session.tech]||{}).name||''), mine={}; scopeSites().forEach(function(s){ mine[String(s.indus)]=1; });
+      list=list.filter(function(r){ return r.tech===myName||mine[String(r.site)]; });
+    }
+    return list.sort(function(a,b){ return (b.at||0)-(a.at||0); });
+  }
+  function dcFiltered(){
+    var q=F.q.trim().toLowerCase();
+    return dcBase().filter(function(r){
+      if(F.cluster&&clusterOf(r)!==F.cluster) return false;
+      if(F.tech&&(r.tech||'')!==F.tech) return false;
+      if(F.from&&ymd(r.at)<F.from) return false;
+      if(F.to&&ymd(r.at)>F.to) return false;
+      if(q&&(String(r.site)+' '+String(r.name)+' '+String(r.tech)+' '+clusterOf(r)).toLowerCase().indexOf(q)<0) return false;
+      return true;
+    });
+  }
+  function dcTarget(){ var f=dcFiltered(), s=f.filter(function(r){ return SEL[r.id]; }); return s.length?s:f; }
+  function dcRowHtml(r,admin){
+    var p=dcParts(r), span=' rowspan="'+p.length+'"';
+    return p.map(function(x,k){
+      var cells='';
+      if(!k){
+        cells+='<td class="dc-f1"'+span+' data-label="Site ID"><label style="display:flex;gap:6px;align-items:center;margin:0;font-weight:400"><input type="checkbox" style="width:auto;min-height:0" '+(SEL[r.id]?'checked ':'')+'onchange="window.DCSEL(\''+r.id+'\',this.checked)"> '+esc(r.site)+'</label></td>'
+          +'<td class="dc-f2"'+span+' data-label="Site Name">'+esc(r.name)+'</td>'
+          +'<td'+span+' data-label="Cluster">'+esc(clusterOf(r))+'</td>'
+          +'<td'+span+' data-label="Total Op.">'+esc(r.total)+'</td>'
+          +'<td'+span+' data-label="Total DC Load"><b>'+dcLoadOf(r)+' A</b></td>'
+          +'<td'+span+' data-label="Tech">'+esc(r.tech||'')+'</td>'
+          +'<td'+span+' data-label="Date/Time" style="white-space:nowrap">'+fmtDate(r.at)+'</td>';
+      }
+      cells+='<td data-label="SMPS">SMPS '+x.n+'</td>';
+      for(var i=0;i<4;i++){
+        var c=x.ch[i]||{op:'',amp:''}, slot='s'+x.n+'c'+(i+1), has=r.ph&&r.ph[slot];
+        cells+='<td data-label="Channel '+(i+1)+'">'+(c.op?esc(c.op)+' / '+esc(c.amp)+' A':'-')+(has?' <a href="#" style="text-decoration:none" onclick="window.DCVIEW(\''+r.id+'\',\''+slot+'\');return false">📷</a>':'')+'</td>';
+      }
+      if(!k&&admin) cells+='<td'+span+' data-label="Delete"><button class="d" style="min-height:30px;padding:2px 8px" onclick="window.DCDEL(\''+r.id+'\')">🗑</button></td>';
+      return '<tr>'+cells+'</tr>';
+    }).join('');
+  }
+  function entriesListHtml(){
+    var list=dcFiltered(), admin=isAdmin();
+    if(!list.length) return '<div class="msg i">'+(Object.keys(E).length?'Is filter me koi entry nahi mili.':'Abhi koi DC Load entry nahi hai.')+'</div>';
+    var shown=list.slice(0,dcLim);
+    return '<div class="small" style="margin-bottom:6px">'+shown.length+' / '+list.length+' entries dikh rahi hain</div><div class="tw" style="overflow:auto"><table class="dc-tbl"><thead class="nofilter"><tr><th class="dc-f1">Site ID</th><th class="dc-f2">Site Name</th><th>Cluster</th><th>Total Op.</th><th>Total DC Load</th><th>Tech</th><th>Date/Time</th><th>SMPS</th><th>Channel 1<br><small>OPCO / Amp</small></th><th>Channel 2<br><small>OPCO / Amp</small></th><th>Channel 3<br><small>OPCO / Amp</small></th><th>Channel 4<br><small>OPCO / Amp</small></th>'+(admin?'<th>Del</th>':'')+'</tr></thead><tbody>'+shown.map(function(r){ return dcRowHtml(r,admin); }).join('')+'</tbody></table></div>'
+      +(list.length>dcLim?'<div class="row" style="margin-top:10px"><button class="p" onclick="window.DCMORE()">⬇ Aur dikhao (+100)</button></div>':'');
+  }
+  function filterHtml(){
+    var isS=dcSub==='sites', base=isS?scopeSites():dcBase();
+    var cl=uniq(base.map(function(x){ return isS?sCluster(x):clusterOf(x); }));
+    var te=uniq(base.map(function(x){ return isS?sTech(x):(x.tech||''); }));
+    function sel(k,label,opts){ return '<div class="grow"><label>'+label+'</label><select onchange="window.DCF(\''+k+'\',this.value)"><option value="">Sab</option>'+opts.map(function(o){ return '<option'+(F[k]===o?' selected':'')+'>'+esc(o)+'</option>'; }).join('')+'</select></div>'; }
+    var h='<div class="card" style="max-width:none;margin:0 0 10px"><div class="row" style="align-items:flex-end">';
+    if(isS) h+='<div class="grow"><label>Status</label><select onchange="window.DCF(\'status\',this.value)"><option value="">Sab</option><option value="pending"'+(F.status==='pending'?' selected':'')+'>🔴 Submit Pending</option><option value="done"'+(F.status==='done'?' selected':'')+'>✅ Submitted</option></select></div>';
+    h+=sel('cluster','Cluster',cl);
+    if(!(session&&session.role==='tech')) h+=sel('tech','Tech',te);
+    if(!isS) h+='<div class="grow"><label>Date se</label><input type="date" value="'+esc(F.from)+'" onchange="window.DCF(\'from\',this.value)"></div><div class="grow"><label>Date tak</label><input type="date" value="'+esc(F.to)+'" onchange="window.DCF(\'to\',this.value)"></div>';
+    h+='<div class="grow"><label>Search (Site ID / Name)</label><input placeholder="Search" value="'+esc(F.q)+'" oninput="window.DCF(\'q\',this.value)"></div><button onclick="window.DCCLR()">Clear filter</button></div></div>';
+    return h;
+  }
+  function actHtml(){
+    var st=syncState==='ok'?'<span class="badge ok">☁ Cloud sync OK</span>':(syncState==='off'?'<span class="badge no">⚠ Cloud sync nahi hua - data is device me safe hai, net aane par apne aap sync hoga</span>':'<span class="badge">Sync ho raha hai…</span>');
+    if(dcSub==='sites'){
+      return '<div class="row" style="margin-bottom:10px"><button class="g" onclick="window.DCSTXLS()">⬇ Status Excel (Pending / Submitted)</button><span style="flex:1"></span>'+st+'</div>';
+    }
+    var f=dcFiltered(), sc=f.filter(function(r){ return SEL[r.id]; }).length, t=sc?sc:f.length, ph=0;
+    (sc?f.filter(function(r){ return SEL[r.id]; }):f).forEach(function(r){ ph+=Object.keys(r.ph||{}).length; });
+    return '<div class="row" style="margin-bottom:8px"><label class="chk" style="padding:6px 9px"><input type="checkbox" '+(f.length&&sc===f.length?'checked ':'')+'onchange="window.DCSELALL(this.checked)"> Sab select ('+f.length+')</label>'
+      +'<span class="small grow">'+(sc?sc+' entry select hain':'Koi select nahi - filter wali sab '+f.length+' entry download hongi')+' · 📷 '+ph+' photo</span>'+st+'</div>'
+      +'<div class="row" style="margin-bottom:10px"><button class="g" '+(dcBusy?'disabled ':'')+'onclick="window.DCZIP()">⬇ Excel + Photos ZIP ('+t+')</button><button '+(dcBusy?'disabled ':'')+'onclick="window.DCXLS()">⬇ Sirf Excel ('+t+')</button></div>'
+      +(dcBusy?'<div class="msg i">'+dcBusy+'</div>':'');
+  }
+  function dcPaintAct(){ var e=document.getElementById('dcActBox'); if(e) e.innerHTML=actHtml(); }
+  function dcPaintList(){
+    var e=document.getElementById('dcListBox'); if(!e) return;
+    if(dcSub==='sites'){ var o=statusRows(); var s=document.getElementById('dcSummary'); if(s) s.innerHTML=summaryHtml(o); e.innerHTML=sitesListHtml(o); }
+    else e.innerHTML=entriesListHtml();
+    dcPaintAct();
+  }
+  function dcRefreshLists(){ var fb=document.getElementById('dcFilterBox'), ae=document.activeElement; if(fb&&!(ae&&fb.contains(ae))) fb.innerHTML=filterHtml(); dcPaintList(); }
+
+  /* ---------- Excel / ZIP (entries) ---------- */
+  function dcWorkbook(list,names){
+    var head=['Site ID','Site Name','Cluster','Tech','Filled By','Date/Time','Total Operator','Total SMPS','Total DC Load (A)'];
+    [1,2].forEach(function(n){
+      var p='SMPS'+n+' ';
+      head.push(p+'Operator',p+'Double Channel');
+      for(var i=1;i<=4;i++) head.push(p+'CH'+i+' OPCO',p+'CH'+i+' Amp',p+'CH'+i+' Photo');
+      head.push(p+'Load (A)');
+    });
+    var rows=[head];
+    list.forEach(function(r){
+      var p=dcParts(r), row=[r.site,r.name,clusterOf(r),r.tech||'',r.by||'',new Date(r.at).toLocaleString('en-IN'),r.total,p.length,dcLoadOf(r)];
+      [0,1].forEach(function(k){
+        var x=p[k];
+        row.push(x?x.total:'', x?(x.dbl?'Yes':'No'):'');
+        for(var i=0;i<4;i++){
+          var c=(x&&x.ch[i])||{}, slot='s'+(k+1)+'c'+(i+1);
+          row.push(c.op||'', c.op?(isNaN(Number(c.amp))?c.amp:Number(c.amp)):'', names[r.id+'|'+slot]||'');
+        }
+        row.push(x?dcAmp(x.ch):'');
+      });
+      rows.push(row);
+    });
+    var ws=XLSX.utils.aoa_to_sheet(rows), wb=XLSX.utils.book_new();
+    ws['!cols']=head.map(function(){ return {wch:16}; });
+    XLSX.utils.book_append_sheet(wb,ws,'DC Load');
+    return wb;
+  }
+  function saveBlob(blob,name){ var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },4000); }
+  function dcExcel(){
+    var list=dcTarget(); if(!list.length){ alert('Export ke liye koi entry nahi hai'); return; }
+    if(!window.XLSX){ alert('Excel library load nahi hui - internet check karo'); return; }
+    XLSX.writeFile(dcWorkbook(list,dcNames(list)),'DC-Load-'+dcStamp()+'.xlsx');
+  }
+  function pool(items,n,fn){ var i=0; return new Promise(function(res){ var run=0,done=0; if(!items.length) return res(); function next(){ while(run<n&&i<items.length){ run++; (function(it){ Promise.resolve(fn(it)).catch(function(){}).then(function(){ run--; done++; if(done===items.length) res(); else next(); }); })(items[i++]); } } next(); }); }
+  function dcZip(){
+    var list=dcTarget(); if(!list.length){ alert('Download ke liye koi entry nahi hai'); return; }
+    if(!window.XLSX||!window.JSZip){ alert('Excel/ZIP library load nahi hui - internet check karo'); return; }
+    var names=dcNames(list), keys=Object.keys(names), zip=new JSZip(), folder=zip.folder('Photos'), miss=0, got=0;
+    zip.file('DC-Load-'+dcStamp()+'.xlsx',XLSX.write(dcWorkbook(list,names),{bookType:'xlsx',type:'array'}));
+    dcBusy='ZIP ban rahi hai… photos: 0/'+keys.length; dcPaintAct();
+    pool(keys,5,function(k){ var a=k.split('|'); return dcPhoto(a[0],a[1]).then(function(v){ if(v){ folder.file(names[k],v.split(',')[1],{base64:true}); got++; } else miss++; dcBusy='ZIP ban rahi hai… photos: '+(got+miss)+'/'+keys.length; dcPaintAct(); }); })
+      .then(function(){ return zip.generateAsync({type:'blob'}); })
+      .then(function(blob){ saveBlob(blob,'DC-Load-'+dcStamp()+'.zip'); dcBusy=''; dcPaintAct(); if(miss) alert(miss+' photo abhi load nahi ho payi (net check karke dobara try karo). Baaki ZIP me hain.'); })
+      .catch(function(){ dcBusy=''; dcPaintAct(); alert('ZIP nahi ban saki, dobara try karo'); });
+  }
+
+  /* ---------- submit ---------- */
   function dcSubmit(){
+    if(!hydrated){ alert('Data load ho raha hai, 2 second baad dobara Submit dabao'); return; }
     var errs=[];
     if(!dcSite) errs.push('Site ID select karo');
     if(!dcSmps) errs.push('SMPS 1 hai ya 2, select karo');
@@ -1805,162 +2083,135 @@ try{ render(); }catch(e){
       var tot=n?dcTotal2:dcTotal, pre=two?'SMPS '+(n+1)+' - ':'', list=dcCh.slice(n*4,n*4+4);
       if(!tot) errs.push(pre+'Total Operator bharo');
       var filled=list.filter(function(c){ return !!String(c.op||'').trim(); });
-      if(tot && dcDbl[n]){
-        var uniq=filled.map(function(c){ return c.op; }).filter(function(o,i,a){ return a.indexOf(o)===i; }).length;
-        if(uniq!==Number(tot)) errs.push(pre+'Total Operator = '+tot+' hai, to channel me '+tot+' alag OPCO hone chahiye. Abhi '+uniq+' hain.');
+      if(tot&&dcDbl[n]){
+        var uq=filled.map(function(c){ return c.op; }).filter(function(o,i,a){ return a.indexOf(o)===i; }).length;
+        if(uq!==Number(tot)) errs.push(pre+'Total Operator = '+tot+' hai, to channel me '+tot+' alag OPCO hone chahiye. Abhi '+uq+' hain.');
         else if(filled.length<=Number(tot)) errs.push(pre+'Double channel tick hai, to kisi ek OPCO ke 2 channel bharo, ya tick hata do');
       }
-      else if(tot && filled.length!==Number(tot)) errs.push(pre+'Total Operator = '+tot+' hai, to channel me bhi '+tot+' OPCO bhare hone chahiye. Abhi '+filled.length+' bhare hain.');
+      else if(tot&&filled.length!==Number(tot)) errs.push(pre+'Total Operator = '+tot+' hai, to channel me bhi '+tot+' OPCO bhare hone chahiye. Abhi '+filled.length+' bhare hain.');
       list.forEach(function(c,i){
-        if(c.op){
-          if(!String(c.amp||'').trim()) errs.push(pre+'Channel '+(i+1)+' ('+c.op+') me Amp bharna jaruri hai');
-        }
-        if(!c.op && String(c.amp||'').trim()) errs.push(pre+'Channel '+(i+1)+': Amp bhara hai to pehle OPCO select karo');
+        if(c.op&&!String(c.amp||'').trim()) errs.push(pre+'Channel '+(i+1)+' ('+c.op+') me Amp bharna jaruri hai');
+        if(!c.op&&String(c.amp||'').trim()) errs.push(pre+'Channel '+(i+1)+': Amp bhara hai to pehle OPCO select karo');
       });
     });
-    if(errs.length){ dcMsg='<div class="msg e">'+errs.join('<br>')+'</div>'; dcPaint(); return; }
-    if(!db.dcLoad) db.dcLoad=[];
-    var techName=(session&&session.tech)?((db.techUsers[session.tech]||{}).name||session.tech):(session&&session.card?('Card '+session.card):'Admin');
-    db.dcLoad.unshift({id:'DC'+Date.now(), at:Date.now(), site:String(dcSite), name:dcSiteName(), tech:techName, total:Number(dcTotal)+(two?Number(dcTotal2):0), smps:Number(dcSmps), total1:Number(dcTotal), total2:two?Number(dcTotal2):0, dbl1:dcDbl[0]?1:0, dbl2:(two&&dcDbl[1])?1:0, ch:JSON.parse(JSON.stringify(dcCh.slice(0,4))), ch2:two?JSON.parse(JSON.stringify(dcCh.slice(4,8))):null});
-    dcSave(); dcMsg='<div class="msg o">DC Load submit ho gaya - '+dcSiteName()+' ('+dcSite+')</div>'; dcReset(); dcPaint(); window.scrollTo(0,0);
-  }
-  function dcParts(r){ /* purani entries = 1 SMPS */
-    var p=[{n:1, total:r.total1||r.total, dbl:r.dbl1, ch:r.ch||[]}];
-    if(Number(r.smps)===2) p.push({n:2, total:r.total2, dbl:r.dbl2, ch:r.ch2||[]});
-    return p;
-  }
-  function dcAmp(ch){ /* channel Amp ka jod */
-    var s=(ch||[]).reduce(function(a,c){ return a+((c&&c.op&&parseFloat(c.amp))||0); },0);
-    return Math.round(s*100)/100;
-  }
-  function dcLoadOf(r){ return Math.round(dcParts(r).reduce(function(a,x){ return a+dcAmp(x.ch); },0)*100)/100; }
-  function dcRowHtml(r){
-    var p=dcParts(r), span=' rowspan="'+p.length+'"';
-    return p.map(function(x,k){
-      var cells=k?'':'<td class="dc-f1"'+span+'>'+esc(r.site)+'</td><td class="dc-f2"'+span+'>'+esc(r.name)+'</td><td'+span+'>'+esc(r.total)+'</td><td'+span+'><b>'+dcLoadOf(r)+' A</b></td><td'+span+'>'+esc(r.tech||'')+'</td><td'+span+' style="white-space:nowrap">'+fmtDate(r.at)+'</td>';
-      cells+='<td>SMPS '+x.n+'</td>';
-      for(var i=0;i<4;i++){
-        var c=x.ch[i]||{op:'',amp:''};
-        cells+='<td>'+(c.op?esc(c.op)+' / '+esc(c.amp)+' A':'-')+'</td>';
-      }
-      return '<tr>'+cells+'</tr>';
-    }).join('');
-  }
-  function dcStamp(){ return new Date().toISOString().slice(0,10); }
-  function dcExcel(){
-    var list=dcList(); if(!list.length){ alert('Export ke liye koi entry nahi hai'); return; }
-    if(!window.XLSX){ alert('Excel library load nahi hui - internet check karo'); return; }
-    var head=['Site ID','Site Name','Tech','Date/Time','Total Operator','Total SMPS','Total DC Load (A)'];
-    [1,2].forEach(function(n){
-      var p='SMPS'+n+' ';
-      head.push(p+'Operator',p+'Double Channel');
-      for(var i=1;i<=4;i++) head.push(p+'CH'+i+' OPCO',p+'CH'+i+' Amp');
-      head.push(p+'Load (A)');
+    if(errs.length){ dcMsg='<div class="msg e">'+errs.join('<br>')+'</div>'; R(); window.scrollTo(0,0); return; }
+    var by=(session&&session.tech)?((db.techUsers[session.tech]||{}).name||session.tech):'Admin';
+    var so=siteObj(dcSite), nm=so?sName(so):'', sid=dcSite;
+    var id='DC'+Date.now()+Math.floor(Math.random()*1000), ph={}, puts=[];
+    for(var i=0;i<(two?8:4);i++){ if(dcPh[i]){ ph[slotOf(i)]=1; puts.push(pPut(id+'|'+slotOf(i),dcPh[i])); } }
+    var entry={id:id, at:Date.now(), site:String(dcSite), name:nm, cluster:so?sCluster(so):'', tech:(so?sTech(so):'')||by, by:by, total:Number(dcTotal)+(two?Number(dcTotal2):0), smps:Number(dcSmps), total1:Number(dcTotal), total2:two?Number(dcTotal2):0, dbl1:dcDbl[0]?1:0, dbl2:(two&&dcDbl[1])?1:0, ch:JSON.parse(JSON.stringify(dcCh.slice(0,4))), ch2:two?JSON.parse(JSON.stringify(dcCh.slice(4,8))):null, ph:ph};
+    Promise.all(puts).then(function(){ E[id]=entry; dirty=true; return persist(); }).then(function(){
+      dcSync(true);
+      dcMsg='<div class="msg o">✅ DC Load submit ho gaya - '+esc(nm)+' ('+esc(sid)+')</div>'; dcReset(); dcSub='sites'; R(); window.scrollTo(0,0);
     });
-    var rows=[head];
-    list.forEach(function(r){ /* ek entry = ek row */
-      var p=dcParts(r);
-      var row=[r.site,r.name,r.tech||'',new Date(r.at).toLocaleString('en-IN'),r.total,p.length,dcLoadOf(r)];
-      [0,1].forEach(function(k){
-        var x=p[k];
-        row.push(x?x.total:'', x?(x.dbl?'Yes':'No'):'');
-        for(var i=0;i<4;i++){
-          var c=(x&&x.ch[i])||{};
-          row.push(c.op||'', c.op?(isNaN(Number(c.amp))?c.amp:Number(c.amp)):'');
-        }
-        row.push(x?dcAmp(x.ch):'');
-      });
-      rows.push(row);
+  }
+
+  /* ---------- photo viewer ---------- */
+  function dcView(id,slot){
+    var r=E[id]; if(!r) return;
+    var ov=document.createElement('div'); ov.style.cssText='position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.85);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:12px';
+    ov.innerHTML='<div style="color:#fff">Photo load ho rahi hai…</div>';
+    ov.onclick=function(e){ if(e.target===ov) ov.remove(); };
+    document.body.appendChild(ov);
+    var fn=dcFileName(r,slot,{});
+    dcPhoto(id,slot).then(function(v){
+      if(!v){ ov.innerHTML='<div style="color:#fff">Photo abhi nahi mil rahi (net check karo)</div><button onclick="this.parentNode.remove()">Close</button>'; return; }
+      ov.innerHTML='<div style="color:#fff;font-weight:700">'+esc(fn)+'</div><img src="'+v+'" style="max-width:100%;max-height:75vh;border-radius:8px"><div class="row"><a class="badge ok" style="padding:10px 14px;font-size:14px;text-decoration:none" href="'+v+'" download="'+esc(fn)+'">⬇ Download</a><button id="dcvx">Close</button></div>';
+      document.getElementById('dcvx').onclick=function(){ ov.remove(); };
     });
-    var ws=XLSX.utils.aoa_to_sheet(rows), wb=XLSX.utils.book_new();
-    ws['!cols']=head.map(function(h){ return {wch:16}; });
-    XLSX.utils.book_append_sheet(wb,ws,'DC Load'); XLSX.writeFile(wb,'DC-Load-'+dcStamp()+'.xlsx');
   }
-  function dcList(){
-    var list=(db.dcLoad||[]).slice();
-    if(session && session.role==='tech' && session.tech){
-      var myName=((db.techUsers[session.tech]||{}).name||'');
-      list=list.filter(function(r){ return r.tech===myName || (r.site && dcSites().some(function(s){ return String(s.indus)===String(r.site); })); });
-    }
-    if(dcQ.trim()){
-      var q=dcQ.trim().toLowerCase();
-      list=list.filter(function(r){ return (String(r.site)+' '+String(r.name)+' '+String(r.tech)).toLowerCase().indexOf(q)>-1; });
-    }
-    return list;
+
+  /* ---------- form ---------- */
+  function siteOptions(){
+    var idx=idxOf(), q=dcSiteQ.trim().toLowerCase(), arr=scopeSites();
+    arr.sort(function(a,b){ var da=idx[String(a.indus)]?1:0, db_=idx[String(b.indus)]?1:0; return (da-db_)||numCmp(a.indus,b.indus); });
+    return '<option value="">-- Site ID select karo --</option>'+arr.filter(function(s){ return String(s.indus)===String(dcSite)||!q||(String(s.indus)+' '+sName(s)).toLowerCase().indexOf(q)>-1; }).slice(0,600).map(function(s){ return '<option value="'+esc(s.indus)+'"'+(String(s.indus)===String(dcSite)?' selected':'')+'>'+(idx[String(s.indus)]?'✅ ':'🔴 ')+esc(s.indus)+' - '+esc(sName(s))+'</option>'; }).join('');
   }
-  function dcListHtml(){
-    var list=dcList();
-    if(!list.length) return '<div class="msg i">Abhi koi DC Load entry nahi hai.</div>';
-    return '<div class="tw" style="overflow:auto"><table class="dc-tbl"><thead class="nofilter"><tr><th class="dc-f1">Site ID</th><th class="dc-f2">Site Name</th><th>Total Op.</th><th>Total DC Load</th><th>Tech</th><th>Date/Time</th><th>SMPS</th><th>Channel 1<br><small>OPCO / Amp</small></th><th>Channel 2<br><small>OPCO / Amp</small></th><th>Channel 3<br><small>OPCO / Amp</small></th><th>Channel 4<br><small>OPCO / Amp</small></th></tr></thead><tbody>'+list.map(dcRowHtml).join('')+'</tbody></table></div>';
-  }
-  function dcFormHtml(){
-    var opts=dcSites().map(function(s){ return '<option value="'+esc(s.indus)+'"'+(String(s.indus)===String(dcSite)?' selected':'')+'>'+esc(s.indus)+' - '+esc(s.site)+'</option>'; }).join('');
-    var chHtml='';
-    var two=dcSmps==='2';
+  function formHtml(){
+    var chHtml='', two=dcSmps==='2', so=dcSite?siteObj(dcSite):null;
     function totSel(label,val,fn){ return '<label>'+label+' *</label><select onchange="window.'+fn+'(this.value)"><option value="">-- Total Operator --</option>'+['1','2','3','4'].map(function(n){ return '<option value="'+n+'"'+(val===n?' selected':'')+'>'+n+'</option>'; }).join('')+'</select>'
       +'<label style="display:flex;align-items:center;gap:8px;margin-top:6px"><input type="checkbox" style="width:auto;margin:0"'+(dcDbl[fn==='DCSETTOTAL2'?1:0]?' checked':'')+' onchange="window.DCSETDBL('+(fn==='DCSETTOTAL2'?1:0)+',this.checked)">Same OPCO double channel</label>'; }
+    function photoBox(i){
+      var v=dcPh[i];
+      return '<label>📷 Photo (Channel '+(i%4+1)+')</label><div class="row">'
+        +(v?'<img src="'+v+'" style="width:90px;height:90px;object-fit:cover;border-radius:8px;border:1px solid #bbb">':'<div style="width:90px;height:90px;border:2px dashed #bbb;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#888;font-size:11px;text-align:center">No photo</div>')
+        +'<div style="display:flex;flex-direction:column;gap:6px">'
+        +'<label class="dcbtn" onclick="window.DCPICK()">📷 Camera<input type="file" accept="image/*" capture="environment" style="display:none" onchange="window.DCPHOTO('+i+',this)"></label>'
+        +'<label class="dcbtn" onclick="window.DCPICK()">🖼 Upload<input type="file" accept="image/*" style="display:none" onchange="window.DCPHOTO('+i+',this)"></label>'
+        +(v?'<button type="button" onclick="window.DCPHDEL('+i+')">✕ Hatao</button>':'')+'</div></div>';
+    }
     for(var i=0;i<(two?8:4);i++){
       var c=dcCh[i];
-      if(two && i===0) chHtml+='<h2 style="grid-column:1/-1;font-size:16px;margin:4px 0">SMPS 1</h2>';
+      if(two&&i===0) chHtml+='<h2 style="grid-column:1/-1;font-size:16px;margin:4px 0">SMPS 1</h2>';
       if(i===4) chHtml+='<h2 style="grid-column:1/-1;font-size:16px;margin:12px 0 4px">SMPS 2</h2><div class="card" style="max-width:none;margin:0">'+totSel('SMPS 2 Total Operator',dcTotal2,'DCSETTOTAL2')+'</div>';
       chHtml+='<div class="card" style="max-width:none;margin:0"><h2 style="font-size:15px">'+(two?'SMPS '+(i<4?1:2)+' - ':'')+'Channel '+(i%4+1)+'</h2>'
+        +photoBox(i)
         +'<label>OPCO * (select karne par Amp mandatory)</label><select onchange="window.DCSETC('+i+',\'op\',this.value)">'
         +'<option value="">-- Select OPCO --</option>'+OPCOS.map(function(o){ return '<option'+(c.op===o?' selected':'')+'>'+o+'</option>'; }).join('')+'</select>'
         +'<label>Amp *</label><input type="number" inputmode="decimal" placeholder="Amp likho" value="'+esc(c.amp)+'" onchange="window.DCSETC('+i+',\'amp\',this.value)">'
         +'</div>';
     }
-    var canEdit = !!(session && (session.role==='tech' || session.role==='admin' || session.role==='filler'));
-    return '<div class="msg i">Site ID select karo — Site Name apne aap aa jayega. Pehle <b>Total Operator</b> bharo, phir utne hi channel bharo. Jitne Total Operator honge, utne hi channel me OPCO + Amp hona chahiye. Kisi OPCO ke 2 channel hain to <b>Same OPCO double channel</b> tick karo. <b>Channel 2 bhi akele bhar sakte ho</b> — bas count Total ke barabar hona chahiye.</div>'
-      +dcMsg
-      +(canEdit?('<div class="grid3"><div class="card" style="max-width:none;margin:0"><label>Site ID *</label><select onchange="window.DCSETSITE(this.value)"><option value="">-- Site ID select karo --</option>'+opts+'</select>'
-      +'<label>Site Name (auto)</label><input readonly placeholder="Auto-filled" value="'+esc(dcSiteName())+'">'
+    var nSc=scopeSites().length;
+    return '<div class="msg i">Site select karo — Site Name apne aap aa jayega. Har channel me pehle <b>photo</b> (camera ya upload), phir OPCO + Amp. Pehle <b>Total Operator</b> bharo, phir utne hi channel bharo. Kisi OPCO ke 2 channel hain to <b>Same OPCO double channel</b> tick karo. 🔴 = abhi pending, ✅ = bhar chuki.</div>'
+      +'<div class="grid3"><div class="card" style="max-width:none;margin:0">'
+      +(nSc>60?'<label>Site search</label><input placeholder="Site ID / Name se dhoondho" value="'+esc(dcSiteQ)+'" oninput="window.DCSITEQ(this.value)">':'')
+      +'<label>Site ID *</label><select id="dcSiteSel" onchange="window.DCSETSITE(this.value)">'+siteOptions()+'</select>'
+      +'<label>Site Name (auto)</label><input readonly placeholder="Auto-filled" value="'+esc(so?sName(so):'')+'">'
       +'<label>SMPS *</label><select onchange="window.DCSETSMPS(this.value)"><option value="">-- SMPS 1 ya 2 --</option><option value="1"'+(dcSmps==='1'?' selected':'')+'>1</option><option value="2"'+(two?' selected':'')+'>2</option></select>'
       +totSel(two?'SMPS 1 Total Operator':'Total Operator',dcTotal,'DCSETTOTAL')+'</div>'+chHtml+'</div>'
       +'<div class="msg i" style="font-size:17px"><b>Total DC Load: '+dcAmp(two?dcCh:dcCh.slice(0,4))+' A</b>'+(two?' (SMPS 1: '+dcAmp(dcCh.slice(0,4))+' A + SMPS 2: '+dcAmp(dcCh.slice(4,8))+' A)':'')+'</div>'
-      +'<div class="sticky-submit"><button class="g" onclick="window.DCSUB()">Submit DC Load</button> <button type="button" onclick="window.DCRESET()">Reset form</button></div>'):'<div class="msg i">Ye view sirf dekhne ke liye hai.</div>')
-      +'<h2 style="font-size:15px;margin:16px 0 8px">DC Load Entries ('+(db.dcLoad||[]).length+')</h2>'
-      +'<div class="row" style="margin-bottom:10px"><button class="g" onclick="window.DCXLS()">⬇ Excel Export</button></div>'
-      +'<div class="row" style="margin-bottom:10px"><input class="grow" placeholder="Search: Site ID / Site Name / Tech" value="'+esc(dcQ)+'" oninput="window.DCQ(this.value)"></div>'
-      +dcListHtml();
+      +'<div class="sticky-submit"><button class="g" onclick="window.DCSUB()">Submit DC Load</button> <button type="button" onclick="window.DCRESET()">Reset form</button></div>';
   }
-  function dcPaint(){
-    var app=document.getElementById('app'); if(!app) return;
-    app.innerHTML='<div class="row" style="margin-bottom:10px"><b>⚡ DC Load Collect</b><span style="flex:1"></span><button onclick="window.DCBACK()">⬅ Back</button><button class="d" onclick="logout()">Logout</button></div>'+dcFormHtml();
-    var h=document.getElementById('hdr'); if(h && session){ /* header badge same rehne do */ }
+
+  /* ---------- main view (Admin / Tech / Viewer ke DCEM tab me) ---------- */
+  function dcemView(){
+    if(!canEdit()&&dcSub==='form') dcSub='sites';
+    dcMigrate();
+    function b(k,t){ return '<button class="'+(dcSub===k?'on':'')+'" onclick="window.DCSUBTAB(\''+k+'\')">'+t+'</button>'; }
+    var h='<div class="tabs">'+b('sites','📍 Sites Status')+(canEdit()?b('form','➕ Nayi Entry'):'')+b('entries','📄 Entries ('+dcBase().length+')')+'</div>'+dcMsg;
+    if(dcSub==='form') return h+formHtml();
+    var inner='<div id="dcFilterBox">'+filterHtml()+'</div><div id="dcActBox">'+actHtml()+'</div>';
+    if(dcSub==='sites'){ var o=statusRows(); return h+'<div id="dcSummary">'+summaryHtml(o)+'</div>'+inner+'<div id="dcListBox">'+sitesListHtml(o)+'</div>'; }
+    return h+inner+'<div id="dcListBox">'+entriesListHtml()+'</div>';
   }
-  window.DCSETSITE=function(v){ dcSite=v; dcPaint(); };
-  window.DCSETTOTAL=function(v){ dcTotal=v; dcPaint(); };
-  window.DCSETSMPS=function(v){ dcSmps=v; dcPaint(); };
-  window.DCSETTOTAL2=function(v){ dcTotal2=v; dcPaint(); };
-  window.DCXLS=dcExcel;
-  window.DCSETDBL=function(n,v){ dcDbl[n]=v; dcPaint(); };
-  window.DCSETC=function(i,f,v){ dcCh[i][f]=v; if(f==='op'&&!v){ dcCh[i].amp=''; } dcPaint(); };
+  window.dcemView=dcemView;
+
+  window.DCSUBTAB=function(k){ dcSub=k; dcLim=100; SEL={}; if(k!=='form') dcMsg=''; R(); dcSync(); };
+  window.DCFILL=function(enc){ dcSite=decodeURIComponent(enc); dcSub='form'; dcMsg=''; dcSiteQ=''; R(); window.scrollTo(0,0); };
+  window.DCTECH=function(enc){ F.tech=decodeURIComponent(enc); dcLim=100; R(); };
+  window.DCMORE=function(){ dcLim+=100; dcPaintList(); };
+  window.DCSETSITE=function(v){ dcSite=v; R(); };
+  window.DCSITEQ=function(v){ dcSiteQ=v; var e=document.getElementById('dcSiteSel'); if(e) e.innerHTML=siteOptions(); };
+  window.DCSETTOTAL=function(v){ dcTotal=v; R(); };
+  window.DCSETSMPS=function(v){ dcSmps=v; R(); };
+  window.DCSETTOTAL2=function(v){ dcTotal2=v; R(); };
+  window.DCSETDBL=function(n,v){ dcDbl[n]=v; R(); };
+  window.DCSETC=function(i,f,v){ dcCh[i][f]=v; if(f==='op'&&!v){ dcCh[i].amp=''; } R(); };
+  window.DCPICK=function(){ dcPicking=true; setTimeout(function(){ dcPicking=false; },120000); };
+  window.DCPHOTO=function(i,inp){ var f=inp.files&&inp.files[0]; dcPicking=false; if(!f){ R(); return; } dcCompress(f).then(function(d){ dcPh[i]=d; R(); }).catch(function(){ alert('Photo load nahi hui, dobara try karo'); }); };
+  window.DCPHDEL=function(i){ delete dcPh[i]; R(); };
   window.DCSUB=function(){ dcSubmit(); };
-  window.DCRESET=function(){ dcReset(); dcPaint(); };
-  window.DCQ=function(v){ dcQ=v; dcPaint(); };
-  window.DCBACK=function(){ dcMode=false; render(); };
-  window.DCOPEN=function(){ dcMode=true; dcPaint(); };
-  /* Floating DC Load button - baaki UI me koi change nahi */
-  var _origRender=window.render;
-  window.render=function(e){
-    if(dcMode){ dcPaint(); return; }
-    var out=_origRender(e);
-    try{
-      if(session && (session.role==='tech'||session.role==='admin'||session.role==='viewer'||session.role==='filler')){
-        var old=document.getElementById('dcFab'); if(old) old.remove();
-        var b=document.createElement('button');
-        b.id='dcFab'; b.textContent='⚡ DC Load';
-        b.style.cssText='position:fixed;right:12px;bottom:14px;z-index:9997;background:#2563eb;color:#fff;border:0;border-radius:999px;padding:12px 16px;font-weight:800;box-shadow:0 8px 20px rgba(0,0,0,.3)';
-        b.onclick=function(){ window.DCOPEN(); };
-        document.body.appendChild(b);
-      } else { var o2=document.getElementById('dcFab'); if(o2) o2.remove(); }
-    }catch(err){}
-    return out;
+  window.DCRESET=function(){ dcReset(); dcMsg=''; R(); };
+  window.DCF=function(k,v){ F[k]=v; SEL={}; dcLim=100; dcPaintList(); };
+  window.DCCLR=function(){ F={q:'',cluster:'',tech:'',status:'',from:'',to:''}; SEL={}; dcLim=100; var fb=document.getElementById('dcFilterBox'); if(fb) fb.innerHTML=filterHtml(); dcPaintList(); };
+  window.DCSEL=function(id,v){ if(v) SEL[id]=1; else delete SEL[id]; dcPaintAct(); };
+  window.DCSELALL=function(v){ SEL={}; if(v) dcFiltered().forEach(function(r){ SEL[r.id]=1; }); dcPaintList(); };
+  window.DCXLS=dcExcel; window.DCZIP=dcZip; window.DCVIEW=dcView; window.DCSTXLS=statusXls;
+  window.DCDEL=function(id){
+    if(!isAdmin()) return; var r=E[id]; if(!r) return;
+    if(!confirm('Ye DC Load entry ('+r.site+') hamesha ke liye delete karni hai?')) return;
+    D[id]=1; Object.keys(r.ph||{}).forEach(function(s){ pDel(id+'|'+s); }); delete E[id]; delete SEL[id]; dirty=true; persist(); dcPaintList(); dcSync(true);
   };
-  /* DC Load list table: Site ID + Site Name freeze, baaki right scroll */
+
+  /* render hook: camera/photo lete waqt background refresh form ko na tode */
+  var _r0=window.render;
+  window.render=function(e){ if(dcPicking&&dcSub==='form'&&session) return; return _r0(e); };
   var st=document.createElement('style');
-  st.textContent='.dc-tbl{border-collapse:collapse!important} .dc-tbl th,.dc-tbl td{border:1px solid #cbd5e1!important;padding:6px 8px!important;vertical-align:top;white-space:normal!important} .dc-tbl th.dc-f1,.dc-tbl td.dc-f1{position:sticky!important;left:0!important;z-index:3!important;background:#fff!important;min-width:110px} .dc-tbl th.dc-f2,.dc-tbl td.dc-f2{position:sticky!important;left:110px!important;z-index:3!important;background:#fff!important;min-width:170px} .dc-tbl thead th.dc-f1,.dc-tbl thead th.dc-f2{background:#1f2937!important;color:#fff!important;z-index:4!important}';
+  st.textContent='.dc-tbl{border-collapse:collapse!important} .dc-tbl th,.dc-tbl td{border:1px solid #cbd5e1!important;padding:6px 8px!important;vertical-align:top;white-space:normal!important} .dc-tbl th.dc-f1,.dc-tbl td.dc-f1{position:sticky!important;left:0!important;z-index:3!important;background:#fff!important;min-width:130px} .dc-tbl th.dc-f2,.dc-tbl td.dc-f2{position:sticky!important;left:130px!important;z-index:3!important;background:#fff!important;min-width:170px} .dc-tbl thead th.dc-f1,.dc-tbl thead th.dc-f2{background:#1f2937!important;color:#fff!important;z-index:4!important} .dcbtn{display:inline-block;margin:0;padding:8px 12px;border:1px solid #bbb;border-radius:6px;background:#eef2ff;font-weight:600;font-size:13px;cursor:pointer;text-align:center}'
+    +' @keyframes dcblink{0%,100%{color:#d00000;background:#ffd9d9}50%{color:#fff;background:#d00000}} .dc-blink{display:inline-block;font-weight:800;padding:2px 8px;border-radius:5px;text-decoration:none;animation:dcblink 1s infinite;border:1px solid #d00000}'
+    +' @media (max-width:820px){.dc-tbl td.dc-f1,.dc-tbl td.dc-f2{position:static!important}}';
   document.head.appendChild(st);
+  try{ if(session) render(); }catch(e){}
 })();
 </script>
 
