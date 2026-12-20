@@ -608,7 +608,7 @@ table.cr-tbl{table-layout:fixed!important;width:100%!important;min-width:780px;b
 </style>
 </head>
 <body><div class="vrone-splash" id="splash"><div class="vrone-name">VR <span>ONE</span></div><div class="gold-line"></div><div class="vrone-sub">Energy Department</div></div><script>try{if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){try{r.unregister();}catch(e){}});});} if(window.caches){caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k);});});}}catch(e){} setTimeout(function(){var s=document.getElementById('splash');if(s)s.classList.add('hide');},1800);</script>
-<header><b>VR Power Equipment Pvt. Ltd &nbsp;|&nbsp; Diesel</b><span style="background:#f59e0b;color:#111;font-weight:800;font-size:11px;padding:2px 8px;border-radius:999px">v8</span><span style="flex:1"></span><button id="inst" style="display:none;min-height:34px;padding:4px 12px" class="p">Install App</button><span id="hdr"></span></header>
+<header><b>VR Power Equipment Pvt. Ltd &nbsp;|&nbsp; Diesel</b><span style="background:#f59e0b;color:#111;font-weight:800;font-size:11px;padding:2px 8px;border-radius:999px">v9</span><span style="flex:1"></span><button id="inst" style="display:none;min-height:34px;padding:4px 12px" class="p">Install App</button><span id="hdr"></span></header>
 <div id="err"></div>
 <div class="wrap" id="app"></div>
 <script>
@@ -718,7 +718,7 @@ function load(){
 var db=load(); db.stockIds=[]; db.stockDate=''; db.dcLoad=[]; (db.sites||[]).forEach(function(x){ x.stock=''; x.cur=''; }); /* PURANA STOCK + DCEM DATA HATAYA, MASTER SAFE */
 var session=null;
 try{ session=JSON.parse(store.get(SKEY)||'null'); }catch(e){}
-var DB_URL='https://vrpe-diesel-filling-default-rtdb.firebaseio.com';
+var DB_URL='https://vrpe-dcem-default-rtdb.asia-southeast1.firebasedatabase.app'; /* NAYA DATABASE - purana band tha, sync error isi se tha */
 var pending=0, lastRemote=null, lastMetaTs=0;
 function remotePut(path,v){
   if(!DB_URL) return;
@@ -745,7 +745,7 @@ function applyColOrder(d){ restoreMasterCols(d); if(!d||!d.masterColOrder||!d.ma
 function normReq(v){ var s=String(v==null?'':v).trim().toLowerCase(); if(!s) return ''; if(s.indexOf('not')>-1||s==='nok'||s==='no') return 'Not OK'; return 'ok'; }
 function inStockSet(s){ if(db.stockIds&&db.stockIds.length){ return db.stockIds.indexOf(String(s.indus==null?'':s.indus).trim().toLowerCase())>-1; } return isRealStock(s.stock)||isRealStock(s.cur); }
 var _msKey=null,_msSet=null;
-function inMasterSet(s){ if(db.masterIds&&db.masterIds.length){ if(_msKey!==db.masterIds){ _msKey=db.masterIds; _msSet={}; db.masterIds.forEach(function(i){ _msSet[i]=1; }); } return !!_msSet[String(s.indus==null?'':s.indus).trim().toLowerCase()]; } return Object.keys(s.master||{}).some(function(k){ return ['indus','site','tech','cluster','card','dg'].indexOf(k)<0&&String(s.master[k]).trim()!==''; }); }
+function inMasterSet(s){ if(db.masterIds&&db.masterIds.length){ if(_msKey!==db.masterIds){ _msKey=db.masterIds; _msSet={}; db.masterIds.forEach(function(i){ _msSet[i]=1; }); } return !!_msSet[String(s.indus==null?'':s.indus).trim().toLowerCase()]; } return !!(s.master&&String(s.master.tech||'').trim()&&String(s.master.site||s.site||'').trim()); }
 /* Master Data hi allotment ka source: Tech Name / Site Name / Cluster master se site pe copy hota hai, isse har site apne tech ko mil jati hai */
 function syncIdentity(s){ var m=s.master||{}, v; v=String(m.tech==null?'':m.tech).trim(); if(v) s.tech=v; v=String(m.site==null?'':m.site).trim(); if(v) s.site=v; v=String(m.cluster==null?'':m.cluster).trim(); if(v) s.cluster=v; }
 function norm(d){
@@ -787,7 +787,7 @@ function applyRemote(d){ lastRemote=JSON.stringify(d); if(d.meta&&d.meta.ts) las
 function remoteInit(){
   if(!DB_URL) return;
   fetch(DB_URL.replace(/\/$/,'')+'/db.json').then(function(r){return r.json();}).then(function(d){
-    if(d&&d.sites){ applyRemote(d); render(); } else { remotePut('',db); }
+    if(d&&d.sites&&((d.masterIds||[]).length>=(db.masterIds||[]).length)){ applyRemote(d); render(); } else { remotePut('',db); }
   }).catch(function(){});
 }
 function remotePoll(){
@@ -2169,7 +2169,7 @@ try{ render(); }catch(e){
     if(!canEdit()&&dcSub==='form') dcSub='sites';
     dcMigrate();
     function b(k,t){ return '<button class="'+(dcSub===k?'on':'')+'" onclick="window.DCSUBTAB(\''+k+'\')">'+t+'</button>'; }
-    var h='<div class="dc-head"><span class="dc-title">⚡ DCEM</span><span class="dc-ver">v8</span></div><div class="tabs dc-tabs">'+b('sites','📍 Sites Status')+(canEdit()?b('form','➕ Nayi Entry'):'')+b('entries','📄 Entries ('+dcBase().length+')')+'</div>'+dcMsg;
+    var h='<div class="dc-head"><span class="dc-title">⚡ DCEM</span><span class="dc-ver">v9</span></div><div class="tabs dc-tabs">'+b('sites','📍 Sites Status')+(canEdit()?b('form','➕ Nayi Entry'):'')+b('entries','📄 Entries ('+dcBase().length+')')+'</div>'+dcMsg;
     if(dcSub==='form') return '<div class="dc-wrap">'+h+formHtml()+'</div>';
     var inner='<div id="dcFilterBox">'+filterHtml()+'</div><div id="dcActBox">'+actHtml()+'</div>';
     if(dcSub==='sites'){ var o=statusRows(); return '<div class="dc-wrap">'+h+'<div id="dcSummary">'+summaryHtml(o)+'</div>'+inner+'<div id="dcListBox">'+sitesListHtml(o)+'</div></div>'; }
